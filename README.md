@@ -5,6 +5,7 @@
 - `src/cults.js` : Cults3D bağlantısı, lisans ayıklama, yasaklı marka sözleri
 - `src/thingiverse.js` : Thingiverse bağlantısı
 - `src/fikir.js` : elle yazılmış çizim önerileri
+- `public/js/atolye.js` : ürün resmi ve Instagram videosu üretimi
 - `public/js/fiyat.js` : fiyat hesabı (rakamlar panelin Ayarlar bölümünde)
 - `public/js/takvim.js` : özel günler ve site bölümleri
 
