@@ -39,8 +39,9 @@ export function thingiverse(env, fetcher) {
   liste.model = async (url) => {
     const id = Number(url.match(/thing:(\d+)/)?.[1]); if (!id) return null;
     const d = await al(`/things/${id}`); if (!d) return null;
-    const f = await al(`/things/${id}/files`);
-    return { ad: String(d.name || ''), anlatim: String(d.description || '').replace(/<[^>]*>/g, ' ').slice(0, 4000), lisans: String(d.license || ''), tur: lisans({ name: d.license }), kim: String(d.creator?.name || '').slice(0, 60),
+    const f = await al(`/things/${id}/files`), g = await al(`/things/${id}/images`).catch(() => null);
+    const resim = (Array.isArray(g) ? g : []).map((x) => { const s = x?.sizes || [], b = s.find((y) => y.type === 'display' && y.size === 'large') || s.find((y) => y.size === 'large') || s.find((y) => y.type === 'display'); return uygunAdres(b?.url); }).filter((u) => /\.(jpe?g|png|webp)(\?|$)/i.test(u)).slice(0, 3);
+    return { ad: String(d.name || ''), anlatim: String(d.description || '').replace(/<[^>]*>/g, ' ').slice(0, 4000), lisans: String(d.license || ''), tur: lisans({ name: d.license }), resim, kim: String(d.creator?.name || '').slice(0, 60),
       dosya: (Array.isArray(f) ? f : []).filter((x) => /\.(stl|3mf)$/i.test(x?.name || '')).map((x) => ({ id: Number(x.id), ad: String(x.name).slice(0, 120), boy: Number(x.size) || 0, indirme: Number(x.download_count) || 0 })).slice(0, 60) };
   };
   liste.dosya = (id) => fetcher(`https://api.thingiverse.com/files/${id}/download`, { headers: { authorization: `Bearer ${env.THINGIVERSE_ANAHTAR.trim()}`, 'user-agent': '3D-TISLI/1.0 (+https://3d.tisli.com.tr)' }, signal: AbortSignal.timeout(60000) });
