@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel | 3D TIŞLI</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0e15">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/panel.css">
+<script type="module" src="/js/panel.js"></script>
+</head>
+<body>
+<form id="login" hidden><img src="/logo-3d.svg" alt="3D TIŞLI" width="198" height="50"><label>Panel şifresi<input type="password" name="password" autocomplete="current-password" required></label><button class="btn">Giriş yap</button><p class="msg" role="status"></p></form>
+<div id="app" hidden>
+  <header><a href="/" aria-label="Siteyi aç"><img src="/logo-3d.svg" alt="3D TIŞLI" width="198" height="50"></a><nav><button type="button" data-tab="trend">Trend</button><button type="button" data-tab="cizim">Çizim önerileri</button><button type="button" data-tab="urun">Ürünler</button><button type="button" data-tab="ayar">Ayarlar</button></nav></header>
+  <main><section id="trend"></section><section id="cizim" hidden></section><section id="urun" hidden></section><section id="form" hidden></section><section id="ayar" hidden></section></main>
+</div>
+</body>
+</html>

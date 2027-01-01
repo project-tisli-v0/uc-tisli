@@ -1,0 +1,149 @@
+import { hesapla, tahmin } from './fiyat.js';
+import { GUNLER, SABIT } from './takvim.js';
+import { ac, cevir } from './dosya.js';
+window.KAYIT = 1; // sahnenin resmi alınabilsin
+const { sahne } = await import('./sahne.js');
+const $ = (id) => document.getElementById(id), BOLUM = [...SABIT, ...GUNLER], bolumAd = (id) => BOLUM.find((b) => b.id === id)?.ad || '';
+const WORDS = {
+  sifre_yok: 'Panel şifresi henüz ayarlanmamış. Cloudflare’de PANEL_SIFRE adıyla ekle.', sifre_kisa: 'PANEL_SIFRE en az 10 karakter olmalı.', sifre_yanlis: 'Şifre yanlış.', yavas: 'Çok sık denendi. Bir dakika bekle.', cok_uzun: 'Dosya ya da yazı çok büyük.', gecersiz: 'Bu dosya ya da istek kabul edilmedi.', yok: 'Kayıt bulunamadı, silinmiş olabilir.', sunucu: 'Sunucuda bir sorun oldu. Biraz sonra tekrar dene.',
+  ad: 'Ürünün adını yaz.', foto: 'Yayınlamak için en az bir resim ekle.', gram: 'Yayınlamak için gram ve baskı süresi gerekli.', lisans: 'Yayınlamak için modelin iznini seç.', tasarimci: 'Yayınlamak için tasarımcının adını ve modelin bağlantısını yaz.', marka: 'Ürün adında marka ya da karakter adı var. Bu ürün satışa çıkamaz.', baglanti: 'Bağlantı hatalı. https:// ile başlamalı, Shopier kutusuna yalnızca Shopier bağlantısı yapıştırılmalı.',
+};
+const TARAMA = { cults_yok: 'Model sitesi henüz bağlanmadı.', cults_sifre: 'Cults kullanıcı adı ya da anahtarı kabul edilmedi. Cloudflare’deki CULTS_KULLANICI ve CULTS_ANAHTAR değerlerini kontrol et.', cults_yavas: 'Cults çok istek geldi dedi. Yarın sabah kendiliğinden tekrar denenecek.' };
+const LISANS = { ticari: 'Satışa uygun', serbest: 'Satışa uygun, şartsız', isim: 'Satışa uygun, tasarımcı adı yazılır', izin: 'Önce izin istemek gerekiyor', kendi: 'Kendi çizimin' };
+const RENK = ['#f1f1ee', '#17181b', '#8d939c', '#c8202b', '#f2601c', '#f6c21c', '#b98a2f', '#2f7d4f', '#2fa9c9', '#22307a', '#7a4aa8', '#f2a9b5'], ZEMIN = ['#dfe3e8', '#f0e0d2', '#f2a9b5', '#f6c21c', '#f2601c', '#7f9a86', '#2fa9c9', '#2b3a78', '#141b3c', '#4a0e1c', '#0b0e15'];
+let veri, sec = 'uygun';
+function h(tag, props = {}, ...kids) { const el = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (v == null || v === false) continue; if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (k === 'class') el.className = v; else if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v); } el.append(...kids.flat(3).filter((x) => x != null && x !== false && x !== '')); return el; }
+// Boş kalan parçaları atıp yerleştirir
+const koyIc = (el, ...kids) => el.replaceChildren(...kids.flat(3).filter((x) => x != null && x !== false && x !== '' && x !== 0));
+async function api(path, payload, type = 'application/json') {
+  let res;
+  try { res = await fetch(`/api/${path}`, payload === undefined ? {} : { method: 'POST', headers: { 'content-type': type }, body: type === 'application/json' ? JSON.stringify(payload) : payload }); } catch { throw new Error('İnternet bağlantısı yok gibi. Tekrar dene.'); }
+  const out = await res.json().catch(() => ({}));
+  if (res.status === 401) { show(false); throw new Error('Oturum kapanmış. Tekrar giriş yap.'); }
+  if (!res.ok) throw new Error(WORDS[out.error] || WORDS.sunucu);
+  return out;
+}
+const show = (on) => { $('app').hidden = !on; $('login').hidden = on; };
+const when = (ms) => new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(ms);
+const tl = (n) => `${n.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL`, kurus = (n) => `${n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+const btn = (t, onclick, line = true) => h('button', { type: 'button', class: `btn${line ? ' line' : ''}`, onclick }, t);
+const link = (t, href, line = true) => h('a', { class: `btn${line ? ' line' : ''}`, href, target: '_blank', rel: 'noopener' }, t);
+const twice = (label, fn) => { let armed; const b = btn(label, () => { if (armed) { clearTimeout(armed); fn(b); } else { b.textContent = 'Silmek için tekrar bas'; armed = setTimeout(() => { armed = null; b.textContent = label; }, 4000); } }); return b; };
+const mesaj = h('p', { class: 'msg', role: 'status' });
+const soyle = (t, bad) => { mesaj.textContent = t || ''; mesaj.classList.toggle('bad', !!bad); };
+const dene = async (b, fn) => { if (b) b.disabled = true; try { await fn(); } catch (e) { soyle(e.message, true); mesaj.scrollIntoView({ block: 'center' }); } if (b) b.disabled = false; };
+
+// ---------- Trend ----------
+const MESAJ = (a) => `Hi ${a.kim || ''}! I run a small 3D printing shop in Turkey (3d.tisli.com.tr). I love your model "${a.ad}" and would like to sell printed copies of it, with your name and a link on the product page. Would you allow this, or do you offer a commercial license? Thank you!`;
+function trend() {
+  const t = veri.tarama, uygun = veri.aday.filter((a) => a.tur !== 'izin'), izin = veri.aday.filter((a) => a.tur === 'izin'), liste = sec === 'uygun' ? uygun : izin;
+  koyIc($('trend'), 
+    h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Şu an trend olan modeller'), h('p', { class: 'soft' }, t ? `Son tarama: ${when(t.zaman)}. Her sabah kendiliğinden yenilenir.` : 'Henüz tarama yapılmadı. Her sabah 07.17’de kendiliğinden çalışır.')), btn('Şimdi tara', (e) => dene(e.target, async () => { e.target.textContent = 'Taranıyor, 1 dakika sürebilir'; try { const r = await api('admin/tara', {}); soyle(r.hata ? '' : `${r.bulunan} model bulundu, ${r.fikir} yeni çizim önerisi yazıldı.`); await yenile(); } finally { e.target.textContent = 'Şimdi tara'; } }), false)),
+    mesaj,
+    !veri.cults && h('div', { class: 'note' }, h('h2', {}, 'Model sitesini bağla'), h('p', {}, 'Trend modellerin gelmesi için ücretsiz bir Cults hesabı gerekiyor.'), h('ol', {}, h('li', {}, 'cults3d.com adresinde hesap aç.'), h('li', {}, 'Cults ayarlarında API sayfasına gir, anahtar oluştur.'), h('li', {}, 'Cloudflare’de uc-tisli projesinin Settings bölümünde iki Secret ekle: ', h('code', {}, 'CULTS_KULLANICI'), ' (kullanıcı adın) ve ', h('code', {}, 'CULTS_ANAHTAR'), ' (oluşturduğun anahtar).'), h('li', {}, 'Buraya dön, “Şimdi tara”ya bas.'))),
+    t?.hata && t.hata !== 'cults_yok' && h('p', { class: 'note' }, TARAMA[t.hata] || `Model sitesinden cevap alınamadı: ${t.hata}`),
+    h('div', { class: 'filt' }, [['uygun', `Satışa uygun (${uygun.length})`], ['izin', `İzin istenecek (${izin.length})`]].map(([id, ad]) => h('button', { type: 'button', class: sec === id ? 'on' : '', onclick: () => { sec = id; trend(); } }, ad)), btn('Gördüğüm modeli ekle', () => duzenle({}))),
+    liste.length ? h('div', { class: 'cards' }, liste.map(kart)) : h('p', {}, 'Bu listede henüz model yok.'),
+    h('div', { class: 'box' }, h('h2', {}, 'Elle bakmak istersen'), h('p', { class: 'soft' }, 'Bu siteler otomatik okumaya izin vermiyor. Beğendiğin modeli “Gördüğüm modeli ekle” ile kaydedebilirsin. Lisansında ticari satış izni olmasına dikkat et.'), h('div', { class: 'row' }, link('MakerWorld', 'https://makerworld.com/'), link('Printables', 'https://www.printables.com/model'), link('Thangs', 'https://thangs.com/'))),
+    t?.aranan?.length && h('div', { class: 'stack' }, h('h2', {}, 'Bugün Türkiye’de aranan'), h('ul', { class: 'chips' }, t.aranan.map((a) => h('li', {}, a)))),
+  );
+}
+const kart = (a) => h('article', { class: 'card' }, a.resim ? h('img', { src: a.resim, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' }) : h('div', { class: 'bos' }), h('div', { class: 'in' },
+  h('h3', {}, a.tr || a.ad), a.tr && h('small', {}, a.ad), h('small', {}, `${a.begeni.toLocaleString('tr-TR')} beğeni, ${a.indirme.toLocaleString('tr-TR')} indirme, ${a.gun} gün önce`), a.mevsim && h('small', {}, bolumAd(a.mevsim)),
+  h('p', { class: `lic ${a.tur === 'izin' ? 'ask' : 'ok'}` }, LISANS[a.tur]), h('small', {}, `${a.kim}, ${a.ucret ? `dosyası ${a.ucret.toLocaleString('tr-TR')} €` : 'dosyası ücretsiz'}${a.yapay ? ', yapay zekayla yapılmış' : ''}`),
+  h('div', { class: 'row' }, link('Modele bak', a.url), a.durum === 'urun' ? h('small', {}, 'Ürünlere eklendi') : a.tur === 'izin' ? btn('İzin mesajını kopyala', async (e) => { const m = MESAJ(a); try { await navigator.clipboard.writeText(m); e.target.textContent = 'Kopyalandı'; } catch { e.target.replaceWith(h('textarea', { rows: 6, value: m })); } }) : btn('Ürüne çevir', () => duzenle({ ad: a.tr || a.ad, bolum: a.mevsim || 'trend', modelUcret: a.ucret ? Math.round(a.ucret * 55) : 0, kaynak: { tur: a.tur, kim: a.kim, url: a.url, lisans: a.lisans }, aday: a.id }), false), btn('Geç', (e) => dene(e.target, async () => { await api('admin/isaret', { tur: 'aday', id: a.id, durum: 'gec' }); veri.aday = veri.aday.filter((x) => x !== a); trend(); })))));
+
+// ---------- Çizim önerileri ----------
+function cizim() {
+  const l = [...veri.fikir].sort((a, b) => (b.durum === 'sec') - (a.durum === 'sec'));
+  koyIc($('cizim'), h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Sana çizim önerileri'), h('p', { class: 'soft' }, 'Trendlere ve yaklaşan günlere göre, senin çizebileceğin ürünler. Beğenmediğini geç, yerine yenileri gelsin.'))), mesaj,
+    l.length ? h('div', { class: 'ideas' }, l.map((f) => { const is = (durum) => (e) => dene(e.target, async () => { await api('admin/isaret', { tur: 'fikir', id: f.id, durum }); f.durum = durum; if (durum === 'gec') veri.fikir = veri.fikir.filter((x) => x !== f); cizim(); });
+      return h('article', { class: `idea${f.durum === 'sec' ? ' sec' : ''}` }, h('h2', {}, f.ad), h('small', {}, `${bolumAd(f.mevsim)}, ${f.olcu}, ${f.zorluk.toLocaleLowerCase('tr')}${f.yeni ? ', trendlerden' : ''}`), h('p', {}, f.neden), h('ol', {}, f.cizim.map((c) => h('li', {}, c))),
+        h('div', { class: 'row' }, f.durum === 'sec' ? btn('Çizdim, ürüne çevir', () => duzenle({ ad: f.ad, bolum: f.mevsim, olcu: f.olcu, kaynak: { tur: 'kendi' } }), false) : btn('Bunu çizeceğim', is('sec'), false), f.durum === 'sec' ? btn('Vazgeç', is('')) : btn('Geç', is('gec')))); })) : h('p', {}, 'Öneri kalmadı. Yarın sabahki taramada yenileri gelecek.'));
+}
+
+// ---------- Ürünler ----------
+function urunler() {
+  koyIc($('urun'), h('div', { class: 'head' }, h('h1', {}, 'Ürünler'), btn('Yeni ürün', () => duzenle({}), false)), mesaj,
+    veri.urun.length ? h('div', { class: 'list' }, veri.urun.map((u) => { const f = hesapla(u, veri.ayar), is = (i) => (b) => dene(b.target || b, async () => { await api('admin/urun-is', { id: u.id, is: i }); await yenile(); });
+      return h('article', { class: 'item' }, u.foto?.[0] ? h('img', { src: `/foto/${u.foto[0].k}`, alt: '' }) : h('div', { class: 'bos' }), h('div', {}, h('h3', {}, u.ad), h('p', {}, `${u.gram || u.elle ? `${tl(f.fiyat)}, sana kalan ${tl(f.kalan)}` : 'Gram girilmemiş'}`), h('small', {}, `${bolumAd(u.bolum)}${u.shopier ? '' : ', Shopier bağlantısı yok'}`), !u.yayin && h('p', { class: 'draft' }, 'Yayında değil')),
+        h('div', { class: 'row' }, btn('Düzenle', () => duzenle(u)), u.yayin && btn('En başa al', is('one')), u.yayin && btn('Gizle', is('gizle')), twice('Sil', is('sil')))); })) : h('p', {}, 'Henüz ürün yok. Trend bölümünden bir modeli “Ürüne çevir” ile ekle. O zamana kadar sitede örnek ürünler “Yakında” yazısıyla durur.'));
+}
+
+// ---------- Ürün formu ----------
+let sh;
+function duzenle(u0) {
+  const a = veri.ayar, u = structuredClone({ foto: [], ekler: [], bolum: 'trend', zemin: ZEMIN[veri.urun.length % ZEMIN.length], malzeme: a.malzeme[0].id, ...u0 }); u.kaynak = { tur: '', kim: '', url: '', lisans: '', ...u0.kaynak };
+  sh = null; let model = null, boya = ['#f1f1ee'], secili = 0, mesgul = 0, olcuOto = ''; const aciklama = h('p', { class: 'msg', role: 'status' }), dosyaMsg = h('p', { class: 'msg', role: 'status' });
+  const al = (lbl, k, p = {}, not) => h('label', {}, lbl, h('input', { value: u[k] ?? '', oninput: (e) => { u[k] = e.target.value.trim(); fiyat(); }, ...p }), not && h('small', {}, not)), num = (lbl, k, not, p) => al(lbl, k, { inputMode: 'decimal', oninput: (e) => { const s = e.target.value.trim().replace(/\.(?=\d{3}\b)/g, '').replace(',', '.'); u[k] = s === '' ? null : Number(s); fiyat(); }, ...p }, not);
+  const gram = num('Gram', 'gram'), saat = num('Baskı süresi (saat)', 'saat'), secim = (lbl, v, liste, fn) => h('label', {}, lbl, h('select', { onchange: (e) => { fn(e.target.value); fiyat(); } }, liste.map(([id, ad]) => h('option', { value: id, selected: id === v }, ad))));
+  const kutu = h('div', { class: 'box price' });
+  function fiyat() {
+    const f = hesapla(u, a), var_ = u.gram > 0 && u.saat > 0;
+    koyIc(kutu, h('h2', {}, 'Fiyat'), var_ || u.elle ? h('p', { class: 'big' }, tl(f.fiyat)) : h('p', { class: 'soft' }, 'Gram ve süre girince hesaplanır. Baskı dosyasını seçersen kendisi doldurur.'),
+      (var_ || u.elle) && h('dl', {}, f.kalem.map(([ad, t]) => [h('dt', {}, ad), h('dd', {}, kurus(t))]), h('dt', { class: 'sum' }, 'Maliyet'), h('dd', { class: 'sum' }, kurus(f.maliyet)), h('dt', {}, 'Shopier ve kesinti'), h('dd', {}, kurus(f.kesinti)), h('dt', { class: 'sum' }, 'Sana kalan'), h('dd', { class: 'sum' }, kurus(f.kalan))),
+      var_ && f.kalan < 0 && h('p', { class: 'msg bad' }, 'Bu fiyatla zarar edersin.'), u.elle > 0 && h('p', { class: 'soft' }, `Motorun önerisi ${tl(f.oneri)}.`), h('p', { class: 'soft' }, 'Ayarlar’daki rakamlar değişirse bu fiyat da kendiliğinden değişir.'));
+  }
+  // Model dosyası: resim, gram ve süre buradan çıkar
+  const canvas = h('canvas', { 'aria-label': 'Model. Sürükleyerek çevir.' }), sahneKutu = h('div', { class: 'stage' }, canvas), renkler = h('div', { class: 'sw' }), parcalar = h('div', { class: 'filt' }), atolye = h('div', { class: 'stack', hidden: true }, sahneKutu, parcalar, h('div', { class: 'stack' }, h('b', {}, 'Model rengi'), renkler), h('div', { class: 'row' }, btn('Bu açıdan resim çek', (e) => dene(e.target, cek), false), btn('Öne yatır', () => { cevir(model, 'x'); koy(); }), btn('Yana yatır', () => { cevir(model, 'y'); koy(); })));
+  const koy = () => sh?.koy(model, boya, { bak: [-0.5, 0.45] });
+  const boyaCiz = () => { renkler.replaceChildren(...RENK.map((c) => { const b = h('button', { type: 'button', 'aria-label': c, 'aria-pressed': String(boya[secili] === c), onclick: () => { boya[secili] = c; sh?.boya(boya); boyaCiz(); } }); b.style.background = c; return b; })); parcalar.hidden = boya.length < 2; parcalar.replaceChildren(...boya.map((_, i) => h('button', { type: 'button', class: i === secili ? 'on' : '', onclick: () => { secili = i; boyaCiz(); } }, `Parça ${i + 1}`))); };
+  async function dosya(f) {
+    dosyaMsg.textContent = 'Dosya okunuyor…'; dosyaMsg.classList.remove('bad');
+    const yazGS = (x, nerden) => { u.gram = x.gram; u.saat = x.saat; gram.querySelector('input').value = String(x.gram).replace('.', ','); saat.querySelector('input').value = String(x.saat).replace('.', ','); dosyaMsg.textContent = nerden; fiyat(); };
+    try {
+      await new Promise((ok) => { setTimeout(ok, 30); }); model = await ac(f);
+      const agir = model.ucgen > 250000; model.parts.forEach((p, i) => { p.renk = i; p.sert = agir; }); boya = model.parts.map((_, i) => RENK[i ? (i + 2) % RENK.length : 0]); secili = 0;
+      if (!u.olcu || u.olcu === olcuOto) { olcuOto = u.olcu = `${model.olcu.map((x) => (x / 10).toLocaleString('tr-TR', { maximumFractionDigits: 1 })).join(' × ')} cm`; olcu.querySelector('input').value = u.olcu; }
+      if (model.dilim) yazGS(model.dilim, 'Gram ve süre, dilimlenmiş dosyadan okundu.'); else yazGS(tahmin(model, u.malzeme), 'Gram ve süre kabaca tahmin edildi. Bambu Studio’daki gerçek rakamla düzelt.');
+      atolye.hidden = false; sh ??= sahne(canvas, { calm: true, studyo: true }); if (!sh) dosyaMsg.textContent += ' Bu cihaz 3B göstermiyor, resmi kendin ekle.'; boyaCiz(); koy();
+    } catch (e) { if (e.dilim) yazGS(e.dilim, e.message); else { dosyaMsg.textContent = e.message; dosyaMsg.classList.add('bad'); } }
+  }
+  const bekle = (n) => new Promise((ok) => { const k = () => (n-- ? requestAnimationFrame(k) : ok()); k(); });
+  async function cek() {
+    const d = Math.min(2, devicePixelRatio || 1); Object.assign(canvas.style, { position: 'absolute', width: `${1000 / d}px`, height: `${1000 / d}px` }); sh.boya(boya); await bekle(5);
+    const c = h('canvas', { width: 1000, height: 1000 }); c.getContext('2d').drawImage(canvas, 0, 0, 1000, 1000); canvas.removeAttribute('style'); sh.boya(boya);
+    await yukle(c, true);
+  }
+  // Fotoğraflar
+  const foto = h('div', { class: 'thumbs' });
+  const fotoCiz = () => { [foto, sahneKutu].forEach((e) => e.style.setProperty('--z', u.zemin)); foto.replaceChildren(...u.foto.map((f) => h('div', {}, h('img', { src: `/foto/${f.k}`, alt: '' }), h('button', { type: 'button', onclick: () => { u.foto = u.foto.filter((x) => x !== f); fotoCiz(); } }, 'Kaldır')))); };
+  async function yukle(c, saydam) { const as = (t) => new Promise((ok) => { c.toBlob(ok, t, 0.86); }); let b = await as('image/webp'); if (b?.type !== 'image/webp') { if (saydam) { const k = h('canvas', { width: c.width, height: c.height }), g = k.getContext('2d'); g.fillStyle = u.zemin; g.fillRect(0, 0, k.width, k.height); g.drawImage(c, 0, 0); c = k; saydam = false; } b = await as('image/jpeg'); } const r = await api('admin/photo', b, b.type); u.foto.push({ k: r.key, saydam }); fotoCiz(); }
+  async function ekleFoto(files) { mesgul++; aciklama.textContent = 'Fotoğraf yükleniyor…'; aciklama.classList.remove('bad'); try { for (const f of [...files].slice(0, 8 - u.foto.length)) { let i; try { i = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch { throw new Error('Bu fotoğraf açılamadı. JPG olarak dene.'); } const k = Math.min(1, 1400 / Math.max(i.width, i.height)), c = h('canvas', { width: Math.round(i.width * k), height: Math.round(i.height * k) }); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); await yukle(c, false); } aciklama.textContent = ''; } catch (e) { aciklama.textContent = e.message; aciklama.classList.add('bad'); } mesgul--; }
+  const zemin = h('div', { class: 'sw' }), zeminCiz = () => zemin.replaceChildren(...ZEMIN.map((c) => { const b = h('button', { type: 'button', 'aria-label': c, 'aria-pressed': String(u.zemin === c), onclick: () => { u.zemin = c; zeminCiz(); fotoCiz(); } }); b.style.background = c; return b; }));
+  const olcu = al('Ölçü', 'olcu', { maxLength: 40, placeholder: '10 × 8 × 12 cm' }), kim = h('div', { class: 'g2' }), kimCiz = () => { const k = (l, n, p) => h('label', {}, l, h('input', { value: u.kaynak[n], oninput: (e) => { u.kaynak[n] = e.target.value.trim(); }, ...p })); kim.hidden = !u.kaynak.tur || u.kaynak.tur === 'kendi'; kim.replaceChildren(k('Tasarımcının adı', 'kim', { maxLength: 60 }), k('Modelin bağlantısı', 'url', { type: 'url', placeholder: 'https://…' }), k('Lisansın adı', 'lisans', { maxLength: 90, placeholder: 'CC BY 4.0' })); };
+  const kayit = (yayin) => async (e) => {
+    if (mesgul) return; const b = e.target; b.disabled = true; aciklama.classList.remove('bad'); aciklama.textContent = 'Kaydediliyor…';
+    try { const r = await api('admin/urun', { ...u, yayin }); await yenile(); tab('urun'); soyle(yayin ? `Yayınlandı. Fiyatı ${tl(r.fiyat)}.` : 'Taslak kaydedildi.'); } catch (x) { aciklama.textContent = x.message; aciklama.classList.add('bad'); } b.disabled = false;
+  };
+  koyIc($('form'), h('div', { class: 'head' }, h('h1', {}, u0.id ? 'Ürünü düzenle' : 'Yeni ürün'), btn('Vazgeç', () => tab(u0.id ? 'urun' : 'trend'))), h('div', { class: 'two' }, h('div', { class: 'stack' },
+    h('div', { class: 'box' }, h('h2', {}, 'Baskı dosyası'), h('p', { class: 'soft' }, 'STL ya da 3MF seç. Ürün resmi, ölçü, gram ve süre buradan çıkar. Dosya sadece bu cihazda açılır, siteye yüklenmez. En doğru rakam için Bambu Studio’da dilimleyip “dilimlenmiş dosyayı dışa aktar” ile aldığın .gcode.3mf dosyasını da seçebilirsin.'), h('label', { class: 'btn line pick' }, 'Dosya seç', h('input', { type: 'file', id: 'mfile', onchange: (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) dosya(f); } })), dosyaMsg, atolye),
+    h('div', { class: 'box' }, h('h2', {}, 'Resimler'), foto, h('label', { class: 'btn line pick' }, 'Kendi fotoğrafını ekle', h('input', { type: 'file', accept: 'image/*', multiple: true, id: 'pfile', onchange: (e) => { const f = [...e.target.files]; e.target.value = ''; ekleFoto(f); } })), h('div', { class: 'stack' }, h('b', {}, 'Arka plan rengi'), zemin)),
+    h('div', { class: 'box' }, h('h2', {}, 'Bilgiler'), al('Ürün adı', 'ad', { maxLength: 60, id: 'fad' }), al('Kısa açıklama', 'not', { maxLength: 200, placeholder: 'Tek cümle yeter.' }), h('div', { class: 'g2' }, secim('Sitede nerede dursun?', u.bolum, BOLUM.map((b) => [b.id, b.ad]), (v) => { u.bolum = v; }), olcu), al('Shopier bağlantısı', 'shopier', { type: 'url', placeholder: 'https://www.shopier.com/…' }, 'Boşsa düğme sana sipariş e-postası açar.')),
+    h('div', { class: 'box' }, h('h2', {}, 'Model kimin?'), secim('Satış izni', u.kaynak.tur, [['', 'Seç'], ['kendi', 'Ben çizdim'], ['ticari', 'Lisansı satışa izin veriyor ya da ticari üyeliğim var'], ['serbest', 'CC0, tamamen serbest'], ['isim', 'CC BY, isim yazarak satılabilir'], ['izin', 'Tasarımcı bana yazılı izin verdi']], (v) => { u.kaynak.tur = v; kimCiz(); }), kim),
+    h('div', { class: 'box' }, h('h2', {}, 'Maliyet'), h('div', { class: 'g2' }, secim('Malzeme', u.malzeme, a.malzeme.map((m) => [m.id, m.ad]), (v) => { u.malzeme = v; if (model && !model.dilim) { u.gram = tahmin(model, v).gram; gram.querySelector('input').value = u.gram; } }), gram, saat), a.ek.length > 0 && h('div', { class: 'stack' }, h('b', {}, 'Ek malzeme (adet)'), h('div', { class: 'g2' }, a.ek.map((x) => h('label', {}, `${x.ad}, ${tl(x.fiyat)}`, h('input', { inputMode: 'numeric', value: u.ekler.find((e) => e.id === x.id)?.adet || '', placeholder: '0', oninput: (e) => { const n = parseInt(e.target.value, 10) || 0; u.ekler = [...u.ekler.filter((y) => y.id !== x.id), ...(n ? [{ id: x.id, adet: n }] : [])]; fiyat(); } }))))), h('div', { class: 'g2' }, num('Model dosyasına ödediğin (TL)', 'modelUcret', `İlk ${a.modelBol} satışa bölünür. Euro fiyatı yaklaşık çevrildi, kontrol et.`), num('İşçilik (dakika)', 'dk', `Boşsa ${a.hazirlik} dakika.`), num('Kâr (%)', 'kar', `Boşsa %${a.kar}.`), num('Fiyatı ben yazayım (TL)', 'elle', 'Boşsa motor hesaplar.')))), h('div', { class: 'stack' }, kutu)),
+    aciklama, h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: kayit(true) }, 'Yayınla'), h('button', { type: 'button', class: 'btn line', onclick: kayit(false) }, 'Taslak kaydet')));
+  fiyat(); fotoCiz(); zeminCiz(); kimCiz(); tab('form');
+}
+
+// ---------- Ayarlar ----------
+function ayar() {
+  const a = structuredClone(veri.ayar), sayi = (v) => Number(String(v).trim().replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) || 0;
+  const num = (lbl, k, not) => h('label', {}, lbl, h('input', { inputMode: 'decimal', value: String(a[k]).replace('.', ','), name: k, oninput: (e) => { a[k] = sayi(e.target.value); } }), not && h('small', {}, not));
+  const tablo = (l, alan, birim) => { const kutu = h('div', { class: 'rowset' }), ciz = () => kutu.replaceChildren(...l.map((x) => h('div', {}, h('input', { value: x.ad, maxLength: 40, 'aria-label': 'Ad', oninput: (e) => { x.ad = e.target.value; } }), h('input', { value: String(x[alan]).replace('.', ','), inputMode: 'decimal', 'aria-label': birim, oninput: (e) => { x[alan] = sayi(e.target.value); } }), btn('Sil', () => { if (l.length > 1 || alan === 'fiyat') { l.splice(l.indexOf(x), 1); ciz(); } }))), btn('Ekle', () => { l.push({ id: `x${Date.now().toString(36)}`, ad: '', [alan]: 0 }); ciz(); kutu.querySelector('div:last-of-type input').focus(); })); ciz(); return kutu; };
+  koyIc($('ayar'), h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Ayarlar'), h('p', { class: 'soft' }, 'Buradaki rakamlar benim tahminim. Kendi rakamlarını yaz. Kaydedince bütün ürünlerin fiyatı yeniden hesaplanır.'))), mesaj,
+    h('div', { class: 'two' }, h('div', { class: 'stack' },
+      h('div', { class: 'box' }, h('h2', {}, 'Filament (1 kilosu kaç TL)'), tablo(a.malzeme, 'kg', 'Kilo fiyatı')), h('div', { class: 'box' }, h('h2', {}, 'Ek malzeme (tanesi kaç TL)'), tablo(a.ek, 'fiyat', 'Tane fiyatı')),
+      h('div', { class: 'box' }, h('h2', {}, 'Makine'), h('div', { class: 'g2' }, num('Yazıcının fiyatı (TL)', 'makineFiyat'), num('Kaç saat çalışır', 'makineOmur', 'Ömrü boyunca'), num('Bakım (saat başı TL)', 'bakim', 'Nozul, tabla, yağ'), num('Ortalama güç (watt)', 'watt'), num('Elektrik (kWh, TL)', 'elektrik', 'Faturandan bak'), num('Bozulan baskı payı (%)', 'fire')))),
+      h('div', { class: 'stack' }, h('div', { class: 'box' }, h('h2', {}, 'Emek ve kâr'), num('İşçilik (saat başı TL)', 'iscilik'), num('Ürün başına işçilik (dakika)', 'hazirlik', 'Söküm, temizlik, paketleme'), num('Kâr (%)', 'kar', 'Maliyetin üstüne eklenir'), num('En düşük fiyat (TL)', 'enAz', 'Hiçbir ürün bunun altına inmez'), num('Model ücreti kaç satışa bölünsün', 'modelBol')),
+        h('div', { class: 'box' }, h('h2', {}, 'Satış'), num('Paket (TL)', 'paket'), num('Kargo (TL)', 'kargo', 'Müşteri ayrıca ödüyorsa 0 bırak'), num('Shopier komisyonu (%)', 'komisyon', 'KDV dahil. Shopier panelinden kontrol et'), num('Satış başına sabit kesinti (TL)', 'sabit'), num('Diğer kesinti (%)', 'kesinti', 'Mesela banka stopajı'), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: a.ornek, onchange: (e) => { a.ornek = e.target.checked; } }), 'Örnek ürünleri sitede göster')))),
+    h('div', { class: 'row' }, btn('Kaydet', (e) => dene(e.target, async () => { veri.ayar = (await api('admin/ayar', a)).ayar; ayar(); soyle('Kaydedildi. Fiyatlar güncellendi.'); mesaj.scrollIntoView({ block: 'center' }); }), false), btn('Çıkış yap', async () => { await api('admin/logout', {}).catch(() => {}); show(false); })));
+}
+
+const CIZ = { trend, cizim, urun: urunler, ayar };
+function tab(name) { soyle(''); for (const s of ['trend', 'cizim', 'urun', 'form', 'ayar']) $(s).hidden = s !== name; document.querySelectorAll('header nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name)); CIZ[name]?.(); scrollTo(0, 0); }
+document.querySelectorAll('header nav button').forEach((b) => b.addEventListener('click', () => tab(b.dataset.tab)));
+async function yenile() { const s = mesaj.textContent; veri = await api('admin/all'); for (const k of Object.keys(CIZ)) if (!$(k).hidden) CIZ[k](); if (s) mesaj.textContent = s; }
+async function start() { veri = await api('admin/all'); show(true); tab('trend'); }
+$('login').addEventListener('submit', async (e) => { e.preventDefault(); const f = e.target, b = f.querySelector('button'), m = f.querySelector('.msg'); b.disabled = true; m.textContent = ''; try { await api('login', { password: f.password.value }); f.reset(); await start(); } catch (err) { m.textContent = err.message; } b.disabled = false; });
+start().catch((e) => { show(false); if (!/Oturum/.test(e.message)) $('login').querySelector('.msg').textContent = e.message; });

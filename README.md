@@ -1,6 +1,10 @@
 # 3D TIŞLI
 
-- `public/js/urunler.js` : vitrin ürünleri, fiyatlar, Shopier bağlantıları ve sezon tarihleri
-- `public/js/vitrin.js` : vitrin ürünlerinin çizimleri
-- `public/js/fabrika.js` : isimli ürünleri üreten model fabrikası
-- `/tasarla#atolye` : isimli ürünün baskı dosyasını indirme düğmelerini açar
+- `/panel` : trend modeller, çizim önerileri, ürünler, fiyat ayarları
+- `src/worker.js` : sunucu; her sabah 07.17'de trend taraması
+- `src/cults.js` : Cults3D bağlantısı, lisans ayıklama, yasaklı marka sözleri
+- `src/fikir.js` : elle yazılmış çizim önerileri
+- `public/js/fiyat.js` : fiyat hesabı (rakamlar panelin Ayarlar bölümünde)
+- `public/js/takvim.js` : özel günler ve site bölümleri
+
+Gizli değerler yalnızca Cloudflare'de Secret olarak durur: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR
