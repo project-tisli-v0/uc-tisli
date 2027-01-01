@@ -14,6 +14,6 @@
     { "name": "READ_LIMIT", "namespace_id": "4301", "simple": { "limit": 120, "period": 60 } },
     { "name": "WRITE_LIMIT", "namespace_id": "4302", "simple": { "limit": 8, "period": 60 } }
   ],
-  // Saat başı uyanır; 07:17'den sonra günlük tur bitene kadar dener (Türkiye saati)
-  "triggers": { "crons": ["17 * * * *"] }
+  // Saat başı uyanır; Cults'un günlük hakkı yenilenir yenilenmez (Türkiye 03:00) başlar, tur bitene kadar dener
+  "triggers": { "crons": ["1 * * * *"] }
 }

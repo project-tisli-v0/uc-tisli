@@ -16,14 +16,14 @@ export function cults(env, fetcher = fetch, { bilgi, ara = 2500, sabir = 20000 }
     const kalan = son + ara - Date.now(); if (kalan > 0) await bekle(kalan);
     const r = await fetcher('https://cults3d.com/graphql', { method: 'POST', headers: { authorization: `Basic ${b64}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': '3D-TISLI/1.0 (+https://3d.tisli.com.tr)' }, body: JSON.stringify({ query }), signal: AbortSignal.timeout(20000) });
     son = Date.now();
-    if (r.status === 401) throw new Error('cults_sifre');
+    if (r.status === 401) throw new Error('sifre');
     if (r.status === 429) {
       const sn = Number(r.headers.get('retry-after')) || 0, ms = sn ? sn * 1000 : sabir / 2, yazi = (await r.text().catch(() => '')).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
       if (hak && ms <= sabir) { await bekle(ms); return sor(query, hak - 1); }
-      throw Object.assign(new Error('cults_yavas'), { not: [sn ? `${sn} saniye bekle dedi` : '', yazi].filter(Boolean).join(', ') });
+      throw Object.assign(new Error('yavas'), { acilis: sn ? Date.now() + sn * 1000 : 0, not: [sn ? `${sn} saniye bekle dedi` : '', yazi].filter(Boolean).join(', ') });
     }
     const j = await r.json().catch(() => null);
-    if (!j) throw new Error(`cults_${r.status}`);
+    if (!j) throw new Error(`cevap ${r.status}`);
     return j;
   }
   // Cults bir alanın adını değiştirirse tarama durmasın: hata veren alanı çıkarıp yeniden sorar
@@ -43,9 +43,9 @@ export function cults(env, fetcher = fetch, { bilgi, ara = 2500, sabir = 20000 }
           degisti = true;
         } else if ((m = message.match(/[Ff]ield '(\w+)' returns/))) { alan = sil(alan, m[1]); degisti = true; }
       }
-      if (!degisti) throw new Error(`cults: ${String(j.errors[0].message).slice(0, 200)}`);
+      if (!degisti) throw new Error(`${String(j.errors[0].message).slice(0, 200)}`);
     }
-    throw new Error('cults_alan');
+    throw new Error('alan');
   };
   liste.bilgi = () => ({ alan, yasak: [...yasak] });
   return liste;
@@ -58,7 +58,7 @@ export function lisans(l) {
   if (/non[\s-]?commercial|private|personal|(^|[^a-z])nc([^a-z]|$)/.test(s)) return 'izin';
   if (/cults[_\s-]*(-\s*)?(cu|commercial)|commercial use/.test(s)) return 'ticari';
   if (/cc0|public domain/.test(s)) return 'serbest';
-  if (/(^|[^a-z])cc[_\s-]by|creative commons.*attribution/.test(s)) return 'isim';
+  if (/(^|[^a-z])cc[_\s-]by|creative commons.*attribution|attribution.*creative commons/.test(s)) return 'isim';
   return 'belirsiz';
 }
 // Marka, karakter, silah ve yetişkin içerikleri: lisansı ne olursa olsun satılmaz
@@ -71,5 +71,5 @@ export function aday(r, simdi, mevsim = '') {
   const ad = String(r.name || '').replace(/\s+/g, ' ').trim().slice(0, 140), url = adres(r.url) || adres(r.shortUrl);
   if (!ad || !url || yasakli(ad)) return null;
   const gun = Math.max(1, (simdi - (Date.parse(r.publishedAt) || simdi - 90 * 864e5)) / 864e5), begeni = Math.max(0, r.likesCount | 0), indirme = Math.max(0, r.downloadsCount | 0);
-  return { id: url, ad, url, resim: resim(r.illustrationImageUrl), begeni, indirme, gun: Math.round(gun), yapay: !!r.madeWithAi, ucret: Math.max(0, (r.price?.cents | 0) / 100), kim: String(r.creator?.nick || '').slice(0, 60), tur: lisans(r.license), lisans: String(r.license?.name || r.license?.code || '').slice(0, 90), mevsim, hiz: (begeni * 3 + indirme) / (gun + 3) * (mevsim ? 1.8 : 1) };
+  return { id: url, site: 'Cults', ad, url, resim: resim(r.illustrationImageUrl), begeni, indirme, gun: Math.round(gun), yapay: !!r.madeWithAi, ucret: Math.max(0, (r.price?.cents | 0) / 100), kim: String(r.creator?.nick || '').slice(0, 60), tur: lisans(r.license), lisans: String(r.license?.name || r.license?.code || '').slice(0, 90), mevsim, hiz: (begeni * 3 + indirme) / (gun + 3) * (mevsim ? 1.8 : 1) };
 }

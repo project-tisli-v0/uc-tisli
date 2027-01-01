@@ -1,10 +1,11 @@
 // 3D TIŞLI: vitrin, trend taraması, çizim önerileri ve fiyat motoru.
-// Gizli bilgiler yalnızca Cloudflare Secret'larındadır: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR.
+// Gizli bilgiler yalnızca Cloudflare Secret'larındadır: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR, THINGIVERSE_ANAHTAR.
 import { hesapla } from '../public/js/fiyat.js';
 import { GUNLER, SABIT, yakin } from '../public/js/takvim.js';
 import { AYAR, ayarOku } from './ayar.js';
 import { FIKIR } from './fikir.js';
 import { aday, cults, yasakli } from './cults.js';
+import { thingiverse } from './thingiverse.js';
 
 const DAY = 864e5, MAX_PHOTO = 3e6, FOTO = /^[a-f0-9-]{36}\.(webp|jpg)$/;
 const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" };
@@ -96,30 +97,35 @@ async function arananlar(fetcher) {
     return [...(await r.text()).matchAll(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>/g)].slice(0, 20).map((m) => text(acik(m[1]), 80)).filter(Boolean);
   } catch { return []; }
 }
-const gunTR = (ms) => new Date(ms + 3 * 36e5).toISOString().slice(0, 10);
-// Günlük tur küçük adımlara bölünür. Cults "yavaşla" derse tur orada durur, sonraki denemede kaldığı adımdan sürer.
+// Cults'un günlük hakkı 00.00 UTC'de (Türkiye 03.00) yenilenir; gün bu yüzden UTC ile sayılır
+const gunu = (ms) => new Date(ms).toISOString().slice(0, 10);
+const bagli = (env) => ({ thingiverse: !!env.THINGIVERSE_ANAHTAR, cults: !!(env.CULTS_KULLANICI && env.CULTS_ANAHTAR) });
+// Bağlı her site ayrı ayrı taranır; biri takılırsa diğerini durdurmaz. Günlük tur küçük adımlara bölünür ve kaldığı adımdan sürer.
 export async function tara(env, fetcher = fetch, simdi = Date.now(), elle = false) {
-  const once = await oku(env, 'tarama', {}), bugun = gunTR(simdi), ayni = once.gun === bugun && !(once.bitti && elle);
-  const son = { zaman: simdi, hata: '', not: '', bulunan: 0, aranan: [], gun: bugun, adim: ayni ? once.adim || 0 : 0, bitti: false, fikirGun: once.fikirGun || '', fikir: 0 };
-  const gunler = yakin(simdi), hepsi = new Map(), basliklar = [], tarih = (n) => `"${new Date(simdi - n * DAY).toISOString().slice(0, 19)}Z"`;
-  const plan = [[14, 'BY_LIKES', 0], [60, 'BY_DOWNLOADS', 0], [120, 'BY_LIKES', 0]].map(([n, sort, o]) => ['creationsBatch', { submittedAfter: tarih(n), sort }, o, '']);
-  for (const g of gunler.slice(0, 3)) plan.push(['creationsSearchBatch', { query: JSON.stringify(g.ara[0]) }, 0, g.id]);
-  for (const [n, sort, o] of [[14, 'BY_LIKES', 50], [60, 'BY_DOWNLOADS', 50], [120, 'BY_LIKES', 50]]) plan.push(['creationsBatch', { submittedAfter: tarih(n), sort }, o, '']);
-  son.toplam = plan.length;
-  if (!env.CULTS_KULLANICI || !env.CULTS_ANAHTAR) son.hata = 'cults_yok';
-  else {
-    const liste = cults(env, fetcher, { bilgi: await oku(env, 'cults', null), ara: env.CULTS_ARA ?? 2500, sabir: env.CULTS_SABIR ?? 20000 });
-    try {
-      for (; son.adim < plan.length; son.adim++) {
-        const [islem, arg, o, m] = plan[son.adim];
-        for (const r of await liste(islem, arg, 50, o)) { basliklar.push(r.name); const a = aday(r, simdi, m); if (a && (!hepsi.has(a.id) || (m && !hepsi.get(a.id).mevsim))) hepsi.set(a.id, a); }
-      }
-      son.bitti = true;
-    } catch (e) { son.hata = text(e.message, 240); son.not = text(e.not, 200); }
-    son.bulunan = hepsi.size; await yaz(env, 'cults', liste.bilgi());
-  }
-  const sirali = [...hepsi.values()].sort((a, b) => b.hiz - a.hiz), uygun = sirali.filter((a) => ['ticari', 'serbest', 'isim'].includes(a.tur)).slice(0, 120), izin = sirali.filter((a) => a.tur === 'izin').slice(0, 30);
+  const once = await oku(env, 'tarama', {}), bugun = gunu(simdi), acik = bagli(env), siteler = Object.keys(acik).filter((k) => acik[k]);
+  const ayni = once.gun === bugun && !!once.site, bastan = !ayni || (elle && siteler.every((k) => once.site[k]?.bitti));
+  const son = { zaman: simdi, bulunan: 0, aranan: [], gun: bugun, site: {}, fikirGun: once.fikirGun || '', fikir: 0 };
   const eski = new Map((await env.DB.prepare('SELECT id, veri FROM aday').all()).results.map((r) => [r.id, parse(r.veri)]));
+  const gunler = yakin(simdi).slice(0, 3), hepsi = new Map(), basliklar = [];
+  const koy = (a) => { if (a && (!hepsi.has(a.id) || (a.mevsim && !hepsi.get(a.id).mevsim))) hepsi.set(a.id, a); };
+  // Cloudflare ücretsiz planda bir çalışmada en çok 50 dış istek yapılabilir; dolunca kalan adımlar sonraki saate kalır
+  let hak = 44; const say = (...x) => { if (hak-- <= 0) throw new Error('sonra'); return fetcher(...x); };
+  const plan = {
+    thingiverse: () => { const liste = thingiverse(env, say), adim = [{ lisansi: 'cc', gun: 30 }, { lisansi: 'cc-sa', gun: 30 }, { lisansi: 'pd0', gun: 90 }, ...gunler.map((g) => ({ soz: g.ara[0], lisansi: 'cc', mevsim: g.id })), { lisansi: 'cc', gun: 90 }]; return adim.map((a) => async () => { for (const x of await liste(a, simdi, eski, basliklar)) koy(x); }); },
+    cults: () => {
+      const liste = cults(env, say, { bilgi: once.cultsBilgi, ara: env.CULTS_ARA ?? 2500, sabir: env.CULTS_SABIR ?? 20000 }), tarih = (n) => `"${new Date(simdi - n * DAY).toISOString().slice(0, 19)}Z"`;
+      const cok = (o) => [[14, 'BY_LIKES'], [60, 'BY_DOWNLOADS'], [120, 'BY_LIKES']].map(([n, sort]) => ['creationsBatch', { submittedAfter: tarih(n), sort }, o, '']);
+      return [...cok(0), ...gunler.map((g) => ['creationsSearchBatch', { query: JSON.stringify(g.ara[0]) }, 0, g.id]), ...cok(50)].map(([islem, arg, o, m]) => async () => { try { for (const r of await liste(islem, arg, 50, o)) { basliklar.push(r.name); koy(aday(r, simdi, m)); } } finally { son.cultsBilgi = liste.bilgi(); } });
+    },
+  };
+  son.cultsBilgi = once.cultsBilgi;
+  for (const k of siteler) {
+    const o = bastan ? {} : once.site[k] || {}, d = son.site[k] = { adim: o.adim || 0, toplam: 0, bitti: false, hata: '', not: '', acilis: 0 };
+    if (o.bitti) { son.site[k] = o; continue; }
+    try { const adimlar = plan[k](); d.toplam = adimlar.length; for (; d.adim < adimlar.length; d.adim++) await adimlar[d.adim](); d.bitti = true; } catch (e) { d.hata = text(e.message, 240); d.not = text(e.not, 200); d.acilis = e.acilis || 0; }
+  }
+  son.bulunan = hepsi.size; son.bitti = siteler.length > 0 && siteler.every((k) => son.site[k].bitti);
+  const sirali = [...hepsi.values()].sort((a, b) => b.hiz - a.hiz), uygun = sirali.filter((a) => ['ticari', 'serbest', 'isim'].includes(a.tur)).slice(0, 120), izin = sirali.filter((a) => a.tur === 'izin').slice(0, 30);
   const yeni = [...uygun, ...izin].map((a) => ({ ...a, tr: eski.get(a.id)?.tr || '' }));
   // Başlıklar dışarıdan gelir; yapay zekaya yalnızca çevrilecek veri olarak verilir
   const sirada = yeni.filter((a) => !a.tr);
@@ -133,8 +139,8 @@ export async function tara(env, fetcher = fetch, simdi = Date.now(), elle = fals
   for (let i = 0; i < kayit.length; i += 40) await env.DB.batch(kayit.slice(i, i + 40).map((a) => env.DB.prepare('INSERT INTO aday (id, veri, tur, hiz, gorundu) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET veri = excluded.veri, tur = excluded.tur, hiz = excluded.hiz, gorundu = excluded.gorundu').bind(a.id, JSON.stringify(a), a.tur, a.hiz, simdi)));
   if (son.bitti) await env.DB.prepare("DELETE FROM aday WHERE durum = '' AND gorundu < ?").bind(simdi - 6 * DAY).run();
   son.aranan = await arananlar(fetcher);
-  // Öneriler günde bir kez, trendler elimize geçince yazılır; Cults hiç cevap vermezse akşam yine de yazılır
-  if (son.fikirGun !== bugun && (basliklar.length || son.hata === 'cults_yok' || new Date(simdi + 3 * 36e5).getUTCHours() >= 20)) { son.fikir = await fikirUret(env, simdi, gunler, basliklar, son.aranan); if (son.fikir) son.fikirGun = bugun; }
+  // Öneriler günde bir kez, trendler elimize geçince yazılır; hiçbir site cevap vermezse akşam yine de yazılır
+  if (son.fikirGun !== bugun && (basliklar.length || !siteler.length || new Date(simdi + 3 * 36e5).getUTCHours() >= 20)) { son.fikir = await fikirUret(env, simdi, gunler, basliklar, son.aranan); if (son.fikir) son.fikirGun = bugun; }
   await yaz(env, 'tarama', son);
   return son;
 }
@@ -159,7 +165,7 @@ async function hepsi(env) {
   return json({
     urun: u.results.map((x) => ({ ...parse(x.veri), id: x.id, yayin: !!x.yayin })), aday: a.results.map((x) => ({ ...parse(x.veri), durum: x.durum })),
     fikir: [...f.results.filter((x) => !/^s\d+$/.test(x.id)).map((x) => ({ ...parse(x.veri), id: x.id, durum: x.durum })), ...FIKIR.map((x) => ({ ...x, durum: durum.get(x.id) || '' }))].filter((x) => x.durum !== 'gec'),
-    ayar: await ayarlar(env), tarama: await oku(env, 'tarama', null), cults: !!(env.CULTS_KULLANICI && env.CULTS_ANAHTAR),
+    ayar: await ayarlar(env), tarama: await oku(env, 'tarama', null), bagli: bagli(env),
   });
 }
 async function upload(req, env) {
@@ -221,8 +227,8 @@ async function isaret(req, env) {
 }
 
 export default {
-  // Her saat uyanır; 07.00'den sonra o günün turu bitene kadar dener, bitince ertesi güne kadar bekler
-  async scheduled(_, env, ctx) { ctx.waitUntil(setup(env).then(async () => { const t = await oku(env, 'tarama', {}), d = Date.now(); if (new Date(d + 3 * 36e5).getUTCHours() < 7 || (t.gun === gunTR(d) && (t.bitti || (t.hata === 'cults_yok' && t.fikirGun === t.gun)))) return; await tara(env); }).catch((e) => console.error('tarama', e?.stack || e))); },
+  // Her saat uyanır; günlük hak 03.00'te yenilenince o günün turu bitene kadar dener, bitince ertesi güne kadar bekler
+  async scheduled(_, env, ctx) { ctx.waitUntil(setup(env).then(async () => { const t = await oku(env, 'tarama', {}), d = Date.now(); if (t.gun === gunu(d) && (Object.values(bagli(env)).some(Boolean) ? t.bitti && Object.entries(bagli(env)).every(([k, v]) => !v || t.site?.[k]?.bitti) : t.fikirGun === t.gun)) return; await tara(env); }).catch((e) => console.error('tarama', e?.stack || e))); },
   async fetch(req, env, ctx) {
     const url = new URL(req.url), path = url.pathname, get = req.method === 'GET' || req.method === 'HEAD';
     try {

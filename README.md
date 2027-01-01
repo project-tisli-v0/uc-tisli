@@ -1,10 +1,11 @@
 # 3D TIŞLI
 
 - `/panel` : trend modeller, çizim önerileri, ürünler, fiyat ayarları
-- `src/worker.js` : sunucu; her gün 07.17'den sonra trend taraması, bitene kadar saat başı
+- `src/worker.js` : sunucu; her gece 03.00'ten sonra trend taraması, bitene kadar saat başı
 - `src/cults.js` : Cults3D bağlantısı, lisans ayıklama, yasaklı marka sözleri
+- `src/thingiverse.js` : Thingiverse bağlantısı
 - `src/fikir.js` : elle yazılmış çizim önerileri
 - `public/js/fiyat.js` : fiyat hesabı (rakamlar panelin Ayarlar bölümünde)
 - `public/js/takvim.js` : özel günler ve site bölümleri
 
-Gizli değerler yalnızca Cloudflare'de Secret olarak durur: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR
+Gizli değerler yalnızca Cloudflare'de Secret olarak durur: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR, THINGIVERSE_ANAHTAR
