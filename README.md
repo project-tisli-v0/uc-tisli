@@ -1,7 +1,7 @@
 # 3D TIŞLI
 
 - `/panel` : trend modeller, çizim önerileri, ürünler, fiyat ayarları
-- `src/worker.js` : sunucu; her sabah 07.17'de trend taraması
+- `src/worker.js` : sunucu; her gün 07.17'den sonra trend taraması, bitene kadar saat başı
 - `src/cults.js` : Cults3D bağlantısı, lisans ayıklama, yasaklı marka sözleri
 - `src/fikir.js` : elle yazılmış çizim önerileri
 - `public/js/fiyat.js` : fiyat hesabı (rakamlar panelin Ayarlar bölümünde)

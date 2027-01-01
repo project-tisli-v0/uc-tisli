@@ -96,17 +96,28 @@ async function arananlar(fetcher) {
     return [...(await r.text()).matchAll(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>/g)].slice(0, 20).map((m) => text(acik(m[1]), 80)).filter(Boolean);
   } catch { return []; }
 }
-export async function tara(env, fetcher = fetch, simdi = Date.now()) {
-  const once = await oku(env, 'tarama', {}), son = { zaman: simdi, hata: '', bulunan: 0, aranan: [], once: once.son || 0 };
-  const gunler = yakin(simdi), hepsi = new Map(), basliklar = [];
+const gunTR = (ms) => new Date(ms + 3 * 36e5).toISOString().slice(0, 10);
+// Günlük tur küçük adımlara bölünür. Cults "yavaşla" derse tur orada durur, sonraki denemede kaldığı adımdan sürer.
+export async function tara(env, fetcher = fetch, simdi = Date.now(), elle = false) {
+  const once = await oku(env, 'tarama', {}), bugun = gunTR(simdi), ayni = once.gun === bugun && !(once.bitti && elle);
+  const son = { zaman: simdi, hata: '', not: '', bulunan: 0, aranan: [], gun: bugun, adim: ayni ? once.adim || 0 : 0, bitti: false, fikirGun: once.fikirGun || '', fikir: 0 };
+  const gunler = yakin(simdi), hepsi = new Map(), basliklar = [], tarih = (n) => `"${new Date(simdi - n * DAY).toISOString().slice(0, 19)}Z"`;
+  const plan = [[14, 'BY_LIKES', 0], [60, 'BY_DOWNLOADS', 0], [120, 'BY_LIKES', 0]].map(([n, sort, o]) => ['creationsBatch', { submittedAfter: tarih(n), sort }, o, '']);
+  for (const g of gunler.slice(0, 3)) plan.push(['creationsSearchBatch', { query: JSON.stringify(g.ara[0]) }, 0, g.id]);
+  for (const [n, sort, o] of [[14, 'BY_LIKES', 50], [60, 'BY_DOWNLOADS', 50], [120, 'BY_LIKES', 50]]) plan.push(['creationsBatch', { submittedAfter: tarih(n), sort }, o, '']);
+  son.toplam = plan.length;
   if (!env.CULTS_KULLANICI || !env.CULTS_ANAHTAR) son.hata = 'cults_yok';
-  else try {
-    const liste = cults(env, fetcher), gun = (n) => `"${new Date(simdi - n * DAY).toISOString().slice(0, 19)}Z"`;
-    const ekle = (l, m) => { for (const r of l) { basliklar.push(r.name); const a = aday(r, simdi, m); if (a && (!hepsi.has(a.id) || (m && !hepsi.get(a.id).mevsim))) hepsi.set(a.id, a); } };
-    for (const [gunluk, sort] of [[14, 'BY_LIKES'], [60, 'BY_DOWNLOADS'], [120, 'BY_LIKES']]) for (const o of [0, 50, 100]) ekle(await liste('creationsBatch', { submittedAfter: gun(gunluk), sort }, 50, o), '');
-    for (const g of gunler.slice(0, 3)) for (const s of g.ara) ekle(await liste('creationsSearchBatch', { query: JSON.stringify(s), sort: 'BY_LIKES' }, 50), g.id);
-    son.bulunan = hepsi.size;
-  } catch (e) { son.hata = text(e.message, 240); }
+  else {
+    const liste = cults(env, fetcher, { bilgi: await oku(env, 'cults', null), ara: env.CULTS_ARA ?? 2500, sabir: env.CULTS_SABIR ?? 20000 });
+    try {
+      for (; son.adim < plan.length; son.adim++) {
+        const [islem, arg, o, m] = plan[son.adim];
+        for (const r of await liste(islem, arg, 50, o)) { basliklar.push(r.name); const a = aday(r, simdi, m); if (a && (!hepsi.has(a.id) || (m && !hepsi.get(a.id).mevsim))) hepsi.set(a.id, a); }
+      }
+      son.bitti = true;
+    } catch (e) { son.hata = text(e.message, 240); son.not = text(e.not, 200); }
+    son.bulunan = hepsi.size; await yaz(env, 'cults', liste.bilgi());
+  }
   const sirali = [...hepsi.values()].sort((a, b) => b.hiz - a.hiz), uygun = sirali.filter((a) => ['ticari', 'serbest', 'isim'].includes(a.tur)).slice(0, 120), izin = sirali.filter((a) => a.tur === 'izin').slice(0, 30);
   const eski = new Map((await env.DB.prepare('SELECT id, veri FROM aday').all()).results.map((r) => [r.id, parse(r.veri)]));
   const yeni = [...uygun, ...izin].map((a) => ({ ...a, tr: eski.get(a.id)?.tr || '' }));
@@ -120,10 +131,10 @@ export async function tara(env, fetcher = fetch, simdi = Date.now()) {
   }
   const kayit = yeni.filter((a) => !a.marka && !yasakli(a.tr));
   for (let i = 0; i < kayit.length; i += 40) await env.DB.batch(kayit.slice(i, i + 40).map((a) => env.DB.prepare('INSERT INTO aday (id, veri, tur, hiz, gorundu) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET veri = excluded.veri, tur = excluded.tur, hiz = excluded.hiz, gorundu = excluded.gorundu').bind(a.id, JSON.stringify(a), a.tur, a.hiz, simdi)));
-  if (hepsi.size) await env.DB.prepare("DELETE FROM aday WHERE durum = '' AND gorundu < ?").bind(simdi - 6 * DAY).run();
+  if (son.bitti) await env.DB.prepare("DELETE FROM aday WHERE durum = '' AND gorundu < ?").bind(simdi - 6 * DAY).run();
   son.aranan = await arananlar(fetcher);
-  son.fikir = await fikirUret(env, simdi, gunler, basliklar, son.aranan);
-  if (!son.hata) son.son = simdi; else son.son = once.son || 0;
+  // Öneriler günde bir kez, trendler elimize geçince yazılır; Cults hiç cevap vermezse akşam yine de yazılır
+  if (son.fikirGun !== bugun && (basliklar.length || son.hata === 'cults_yok' || new Date(simdi + 3 * 36e5).getUTCHours() >= 20)) { son.fikir = await fikirUret(env, simdi, gunler, basliklar, son.aranan); if (son.fikir) son.fikirGun = bugun; }
   await yaz(env, 'tarama', son);
   return son;
 }
@@ -210,7 +221,8 @@ async function isaret(req, env) {
 }
 
 export default {
-  async scheduled(_, env, ctx) { ctx.waitUntil(setup(env).then(() => tara(env)).catch((e) => console.error('tarama', e?.stack || e))); },
+  // Her saat uyanır; 07.00'den sonra o günün turu bitene kadar dener, bitince ertesi güne kadar bekler
+  async scheduled(_, env, ctx) { ctx.waitUntil(setup(env).then(async () => { const t = await oku(env, 'tarama', {}), d = Date.now(); if (new Date(d + 3 * 36e5).getUTCHours() < 7 || (t.gun === gunTR(d) && (t.bitti || (t.hata === 'cults_yok' && t.fikirGun === t.gun)))) return; await tara(env); }).catch((e) => console.error('tarama', e?.stack || e))); },
   async fetch(req, env, ctx) {
     const url = new URL(req.url), path = url.pathname, get = req.method === 'GET' || req.method === 'HEAD';
     try {
@@ -230,7 +242,7 @@ export default {
       if (route === 'POST admin/urun-is') return await urunIs(req, env);
       if (route === 'POST admin/isaret') return await isaret(req, env);
       if (route === 'POST admin/ayar') { const a = ayarOku(await body(req), await ayarlar(env)); await yaz(env, 'fiyat', a); return json({ ayar: a }); }
-      if (route === 'POST admin/tara') { await limit(env.WRITE_LIMIT, req, 'tara'); return json(await tara(env)); }
+      if (route === 'POST admin/tara') { await limit(env.WRITE_LIMIT, req, 'tara'); return json(await tara(env, fetch, Date.now(), true)); }
       if (route === 'POST admin/logout') { await env.DB.prepare('DELETE FROM oturum WHERE token = ?').bind(await hex(token(req))).run(); return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }
       throw new Stop(404, 'yok');
     } catch (e) {

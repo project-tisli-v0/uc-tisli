@@ -7,19 +7,27 @@ const yaz = (f) => f.map(([n, a, s]) => `${n}${a}${s ? ` { ${yaz(s)} }` : ''}`).
 const sil = (f, ad) => f.filter((x) => x[0] !== ad).map((x) => (x[2] ? [x[0], x[1], sil(x[2], ad)] : x)).filter((x) => !x[2] || x[2].length);
 const sade = (f, ad) => f.map((x) => (x[0] === ad ? [x[0], ''] : x[2] ? [x[0], x[1], sade(x[2], ad)] : x));
 
-export function cults(env, fetcher = fetch) {
-  let alan = KOK; const yasak = new Set();
+const bekle = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+// bilgi: önceki taramalarda öğrenilen alanlar. ara: iki istek arasındaki bekleme. sabir: Cults "yavaşla" derse en çok beklenecek süre
+export function cults(env, fetcher = fetch, { bilgi, ara = 2500, sabir = 20000 } = {}) {
+  let alan = bilgi?.alan?.length ? bilgi.alan : KOK, son = 0; const yasak = new Set(bilgi?.yasak || []);
   const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(`${(env.CULTS_KULLANICI || '').trim()}:${(env.CULTS_ANAHTAR || '').trim()}`)));
-  async function sor(query) {
+  async function sor(query, hak = 1) {
+    const kalan = son + ara - Date.now(); if (kalan > 0) await bekle(kalan);
     const r = await fetcher('https://cults3d.com/graphql', { method: 'POST', headers: { authorization: `Basic ${b64}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': '3D-TISLI/1.0 (+https://3d.tisli.com.tr)' }, body: JSON.stringify({ query }), signal: AbortSignal.timeout(20000) });
+    son = Date.now();
     if (r.status === 401) throw new Error('cults_sifre');
-    if (r.status === 429) throw new Error('cults_yavas');
+    if (r.status === 429) {
+      const sn = Number(r.headers.get('retry-after')) || 0, ms = sn ? sn * 1000 : sabir / 2, yazi = (await r.text().catch(() => '')).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (hak && ms <= sabir) { await bekle(ms); return sor(query, hak - 1); }
+      throw Object.assign(new Error('cults_yavas'), { not: [sn ? `${sn} saniye bekle dedi` : '', yazi].filter(Boolean).join(', ') });
+    }
     const j = await r.json().catch(() => null);
     if (!j) throw new Error(`cults_${r.status}`);
     return j;
   }
   // Cults bir alanın adını değiştirirse tarama durmasın: hata veren alanı çıkarıp yeniden sorar
-  return async function liste(islem, arg, limit = 50, offset = 0) {
+  const liste = async function liste(islem, arg, limit = 50, offset = 0) {
     for (let t = 0; t < 8; t++) {
       const a = Object.entries({ ...arg, limit, offset }).filter(([k]) => !yasak.has(k)).map(([k, v]) => `${k}: ${v}`).join(', ');
       const j = await sor(`{ ${islem}(${a}) { results { ${yaz(alan)} } } }`);
@@ -39,6 +47,8 @@ export function cults(env, fetcher = fetch) {
     }
     throw new Error('cults_alan');
   };
+  liste.bilgi = () => ({ alan, yasak: [...yasak] });
+  return liste;
 }
 
 // Baskısı satılabilir mi? Emin olunmayan her lisans "belirsiz" sayılır ve satışa alınmaz.
