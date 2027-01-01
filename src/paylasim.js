@@ -92,7 +92,7 @@ export const birak = (env, id) => env.DB.prepare("UPDATE paylasim SET durum = 'b
 async function hesap(env, simdi, fetcher) {
   const s = env.INSTAGRAM_ANAHTAR?.trim(); if (!s) throw hata('ig_yok');
   const iz = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))); let h = await oku(env, 'ig', {});
-  if (h.iz !== iz) { const k = await instagram(s, fetcher).kim(); h = { iz, anahtar: s, t: simdi, id: String(k.user_id || k.id), ad: String(k.username || '').slice(0, 60), tip: k.account_type || '' }; await yaz(env, 'ig', h); }
+  if (h.iz !== iz) { const k = await instagram(s, fetcher).kim(); h = { iz, anahtar: s, t: simdi, id: k.id, ad: String(k.ad || '').slice(0, 60) }; await yaz(env, 'ig', h); }
   // 60 gün geçerli anahtar haftada bir kendiliğinden uzatılır
   if (simdi - h.t > 7 * DAY) { const y = await instagram(h.anahtar, fetcher).yenile().catch(() => null); if (y) { h = { ...h, anahtar: y, t: simdi }; await yaz(env, 'ig', h); } }
   return h;
