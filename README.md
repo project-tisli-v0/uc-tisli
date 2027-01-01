@@ -4,7 +4,6 @@
 - `src/worker.js` : sunucu; her gece 03.00'ten sonra trend taraması, bitene kadar saat başı
 - `src/cults.js` : Cults3D bağlantısı, lisans ayıklama, yasaklı marka sözleri
 - `src/thingiverse.js` : Thingiverse bağlantısı
-- `public/robot.ps1` : bilgisayarda çalışan foto programı (Antigravity ile)
 - `src/gemini.js` : sahne bulma ve fotoğraf denetimi (ücretsiz katman)
 - `src/instagram.js`, `src/paylasim.js` : haftalık plan ve otomatik paylaşım
 - `src/fikir.js` : elle yazılmış çizim önerileri

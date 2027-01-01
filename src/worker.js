@@ -218,7 +218,6 @@ const payHata = (e) => { if (e.message in PAY || e.message.startsWith('ig')) ret
 // Bilgisayardaki foto programı. Kendi anahtarı vardır; yalnızca sıradaki işi alır ve fotoğraf bırakır, panele giremez.
 async function robot(req, env, url, is) {
   await limit(env.READ_LIMIT, req, 'robot');
-  if (is === 'GET program') { const r = await env.ASSETS.fetch(new Request(`${url.origin}/robot.ps1`)); return new Response(await r.text(), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...SAFE } }); }
   const k = req.headers.get('x-robot') || '', { iz } = await oku(env, 'robot', {}); if (!/^[a-f0-9]{48}$/.test(k) || !iz || await hex(`r:${k}`) !== iz) throw new Stop(401, 'robot');
   const id = Number(url.searchParams.get('id')) || 0;
   try {
@@ -319,6 +318,7 @@ export default {
     const url = new URL(req.url), path = url.pathname, get = req.method === 'GET' || req.method === 'HEAD';
     try {
       if (path.startsWith('/foto/') && get) return await photo(url, env, ctx);
+      if (path === '/robot.ps1') throw new Stop(404, 'yok'); // eski dosya depoda kalmış olabilir, siteden verilmez
       if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
       if (path.startsWith('/api/robot/')) { await setup(env); return await robot(req, env, url, `${get ? 'GET' : 'POST'} ${path.slice(11)}`); } // çerez kullanmaz, kendi anahtarıyla gelir
       // Başka bir siteden gelen yazma isteklerini kabul etme
