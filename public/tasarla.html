@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kendin tasarla | 3D TIŞLI</title>
+<meta name="theme-color" content="#e9ebee">
+<link rel="stylesheet" href="/css/site.css">
+<script type="module" src="/js/yap.js"></script>
+</head>
+<body>
+<main class="maker">
+  <section class="view"><canvas id="c" tabindex="0" role="img" aria-label="Ürünün 3B görünümü. Sürükleyerek çevirin."></canvas><a href="/"><img src="/logo-3d.svg" alt="3D TIŞLI" width="198" height="50"></a><div class="facts"><b id="dim"></b><span id="gram"></span><span id="lay"></span></div></section>
+  <section class="panel">
+    <h1>Kendi ürününü tasarla</h1>
+    <fieldset><legend>Ürün</legend><div class="kinds" id="kinds"></div></fieldset>
+    <div><label class="lab" for="name">Yazı</label><input id="name" autocomplete="off" spellcheck="false" value="Salim"><p class="hint" id="note" role="status"></p></div>
+    <div id="altbox" hidden><label class="lab" for="alt">Alt yazı (isteğe bağlı)</label><input class="small" id="alt" autocomplete="off" spellcheck="false" value="Atölye"></div>
+    <fieldset><legend>Yazı biçimi</legend><div class="styles" id="styles"></div></fieldset>
+    <fieldset><legend id="l0">Gövde rengi</legend><div class="sw" id="s0"></div></fieldset>
+    <fieldset id="f1"><legend>Yazı rengi</legend><div class="sw" id="s1"></div></fieldset>
+    <div class="get"><p class="hint" id="tip"></p><a class="order" id="order" href="mailto:info@tisli.com.tr">Sipariş ver</a><p class="hint">Görsel temsilidir. Ürün siparişinize özel 3D yazıcıda basılır, yüzeyinde ince katman izleri olabilir.</p><div id="atolye" class="get" hidden><button type="button" id="d3">Baskı dosyası (3MF)</button><button type="button" class="line" id="ds">STL</button></div></div>
+  </section>
+</main>
+</body>
+</html>
