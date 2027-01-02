@@ -19,13 +19,9 @@ const bolumler = [SABIT[0], ...acik, ...SABIT.slice(1)].map((b) => ({ ...b, list
 const kalan = v.urun.filter((u) => gecen.has(u.bolum)); // günü geçmiş ürünler satışta kalır
 if (kalan.length) bolumler.push({ id: 'diger', ad: 'Diğer ürünler', liste: kalan });
 
-function al(u) {
-  if (u.ornek) return [el('span', { className: 'soon', textContent: 'Yakında' })];
-  const a = el('a', { textContent: u.shopier ? 'Satın al' : 'Sipariş ver' });
-  a.href = u.shopier || `mailto:info@tisli.com.tr?subject=${encodeURIComponent(`Sipariş: ${u.ad}`)}&body=${encodeURIComponent(`Ürün: ${u.ad} (${tl(u.fiyat)})\nAdet: 1\n\nAd soyad:\nTelefon:\nAdres:`)}`;
-  a.setAttribute('aria-label', `${u.ad}, ${a.textContent}`);
-  return [el('b', { textContent: tl(u.fiyat) }), a];
-}
+const sayfa = (u) => `/urun/${u.id}`;
+// Gerçek ürünün kendi sayfası var; satın alma orada
+const al = (u) => (u.ornek ? [el('span', { className: 'soon', textContent: 'Yakında' })] : [el('b', { textContent: tl(u.fiyat) }), el('a', { href: sayfa(u), textContent: 'İncele', ariaLabel: `${u.ad}, incele` })]);
 const resim = (u) => el('img', { src: u.ornek ? `/img/${u.ornek}.webp` : foto(u.foto[0]), alt: '', width: 900, height: 900, loading: 'lazy', className: u.ornek || u.foto[0].saydam ? 'seffaf' : '' });
 
 // ---------- Giriş: öne çıkarılan ürün ----------
@@ -39,21 +35,17 @@ if (ilk) {
 $('nav').append(...bolumler.slice(0, 5).map((s) => el('a', { href: `#${s.id}`, textContent: s.ad })), el('a', { href: '/tasarla', textContent: 'Kendin tasarla' }), el('a', { href: '#sanayi', textContent: 'Parça üretimi' }));
 // ---------- Bölümler ----------
 $('rows').append(...bolumler.map((s) => {
-  const box = el('div', { className: `tiles ${['', 'tek', 'iki'][s.liste.length] || ''}` }, s.liste.map((u) => renk(el('article', { className: 'tile' }, el('button', { type: 'button', className: 'see', onclick: () => detay(u), ariaLabel: `${u.ad}, incele` }, resim(u)), el('div', { className: 'txt' }, el('h3', { textContent: u.ad }), el('p', { textContent: u.not }), el('div', { className: 'buy' }, al(u)))), u)));
+  const box = el('div', { className: `tiles ${['', 'tek', 'iki'][s.liste.length] || ''}` }, s.liste.map((u) => renk(el('article', { className: 'tile' }, u.ornek ? el('button', { type: 'button', className: 'see', onclick: () => detay(u), ariaLabel: `${u.ad}, incele` }, resim(u)) : el('a', { className: 'see', href: sayfa(u), tabIndex: -1, ariaHidden: 'true' }, resim(u)), el('div', { className: 'txt' }, el('h3', { textContent: u.ad }), el('p', { textContent: u.not }), el('div', { className: 'buy' }, al(u)))), u)));
   return el('section', { className: 'row', id: s.id }, el('div', {}, el('h2', { textContent: s.ad }), el('p', { className: 'left', textContent: say(s) })), box);
 }));
 if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-// ---------- Ayrıntı ----------
+if (v.whatsapp) $('alt').append(el('a', { href: `https://wa.me/${v.whatsapp}`, target: '_blank', rel: 'noopener', textContent: 'WhatsApp' }));
+// ---------- Örnek ürünün ayrıntısı ----------
 if (ilk?.ornek) (window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 900 }) : (f) => setTimeout(f, 200))(() => { const s = sahne($('hc'), { calm, studyo: true, don: 0.0035 }), m = ciz(ilk.ornek); s?.koy(m, m.boya, { bas: true, bak: m.bak }); });
 window.HAZIR = 1;
 const d = $('det'); let dv;
 function detay(u) {
-  renk(d, u); $('dname').textContent = u.ad; $('dnote').textContent = u.not; $('dbuy').replaceChildren(...al(u));
-  $('dsize').textContent = [u.olcu || u.boy ? `Ölçü: ${u.olcu || u.boy}.` : '', u.malzeme ? `Malzeme: ${u.malzeme}.` : ''].join(' ').trim();
-  $('dwho').replaceChildren(...(u.tasarimci ? ['Tasarım: ', el('a', { href: u.tasarimci.url, target: '_blank', rel: 'noopener', textContent: u.tasarimci.ad }), u.tasarimci.lisans ? ` (${u.tasarimci.lisans})` : ''] : []));
-  $('dc').hidden = !u.ornek; $('dp').hidden = !!u.ornek; d.showModal();
-  if (u.ornek) { const m = ciz(u.ornek); dv ??= sahne($('dc'), { calm, studyo: true, don: 0.0025 }); dv?.koy(m, m.boya, { bas: true, bak: m.bak }); return; }
-  const ac = (f) => { $('di').src = foto(f); $('di').className = f.saydam ? '' : 'dolu'; };
-  ac(u.foto[0]); $('dt').replaceChildren(...(u.foto.length > 1 ? u.foto.map((f, i) => el('button', { type: 'button', ariaLabel: `${i + 1}. görsel`, onclick: () => ac(f) }, el('img', { src: foto(f), alt: '' }))) : []));
+  renk(d, u); $('dname').textContent = u.ad; $('dnote').textContent = u.not; $('dbuy').replaceChildren(...al(u)); $('dsize').textContent = u.boy ? `Ölçü: ${u.boy}.` : ''; d.showModal();
+  const m = ciz(u.ornek); dv ??= sahne($('dc'), { calm, studyo: true, don: 0.0025 }); dv?.koy(m, m.boya, { bas: true, bak: m.bak });
 }
 $('dx').addEventListener('click', () => d.close()); d.addEventListener('click', (e) => { if (e.target === d) d.close(); });

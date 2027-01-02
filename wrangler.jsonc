@@ -6,7 +6,7 @@
   "workers_dev": true,
   "keep_vars": true,
   "observability": { "enabled": true },
-  "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/api/*", "/foto/*", "/robot.ps1"] },
+  "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/api/*", "/foto/*", "/urun/*", "/robot.ps1"] },
   // Numara yazılmadığı için Cloudflare ilk yayında ikisini de kendisi oluşturur
   "d1_databases": [{ "binding": "DB" }],
   "kv_namespaces": [{ "binding": "FOTO" }],
