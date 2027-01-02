@@ -1,13 +1,14 @@
 // 3D TIŞLI: vitrin, trend taraması, çizim önerileri ve fiyat motoru.
-// Gizli bilgiler yalnızca Cloudflare Secret'larındadır: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR, THINGIVERSE_ANAHTAR, GEMINI_ANAHTAR, INSTAGRAM_ANAHTAR.
+// Gizli bilgiler yalnızca Cloudflare Secret'larındadır: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR, THINGIVERSE_ANAHTAR, GEMINI_ANAHTAR, INSTAGRAM_ANAHTAR, SHOPIER_ANAHTAR.
 import { hesapla } from '../public/js/fiyat.js';
 import { GUNLER, SABIT, yakin } from '../public/js/takvim.js';
 import { AYAR, ayarOku } from './ayar.js';
 import { FIKIR } from './fikir.js';
 import { aday, cults, yasakli } from './cults.js';
-import { bilgiEksik, bilgiOku, bilgiYap, eskit, ornekOlur, planiYenile, resimAl } from './bilgi.js';
+import { bilgiEksik, bilgiOku, bilgiYap, eskit, ornekOlur, resimAl } from './bilgi.js';
 import { BILGI_ISTEK, PARCA_ISTEK, SAHNE_ISTEK, parcaSec } from './gemini.js';
-import { TABLO, birak, fotoAl, gecmisiKoy, igDurum, isVer, liste as plan, paylas, saatlik, yenile } from './paylasim.js';
+import { TABLO, baskaUrun, birak, fotoAl, gecmisiKoy, hemen, igDurum, isVer, liste as plan, metin, paylas, saatlik } from './paylasim.js';
+import { shopierEkle, shopierFiyat, shopierSira } from './shopier.js';
 import { satmayin, thingiverse } from './thingiverse.js';
 
 const DAY = 864e5, MAX_PHOTO = 3e6, FOTO = /^[a-f0-9-]{36}\.(webp|jpg)$/, VIDEO = /^[a-f0-9-]{36}\.(mp4|webm)$/, TIP = { webp: 'image/webp', jpg: 'image/jpeg', mp4: 'video/mp4', webm: 'video/webm' };
@@ -127,8 +128,7 @@ async function supur(env, simdi) {
   const urunler = (await env.DB.prepare('SELECT id, veri FROM urun').all()).results, { keys } = await env.FOTO.list({ limit: 1000 });
   // Videolar yer kaplar: 30 günü geçen silinir, istenince panelden yeniden yapılır
   for (const r of urunler) { const u = parse(r.veri), k = u.video && keys.find((x) => x.name === u.video); if (k?.metadata?.t < simdi - 30 * DAY) { u.video = ''; r.veri = JSON.stringify(u); await env.DB.prepare('UPDATE urun SET veri = ? WHERE id = ?').bind(r.veri, r.id).run(); } }
-  for (const p of (await env.DB.prepare("SELECT id, foto FROM paylasim WHERE durum = 'paylasildi' AND foto != '' AND olustu < ?").bind(simdi - 60 * DAY).all()).results) { await env.FOTO.delete(p.foto); await env.DB.prepare("UPDATE paylasim SET foto = '' WHERE id = ?").bind(p.id).run(); }
-  const plandaki = (await env.DB.prepare('SELECT foto FROM paylasim').all()).results.map((p) => p.foto);
+  const plandaki = (await env.DB.prepare('SELECT foto FROM paylasim WHERE olustu > ?').bind(simdi - 30 * DAY).all()).results.map((p) => p.foto);
   const kalan = new Set(plandaki.concat(urunler.flatMap((r) => ekDosya(parse(r.veri)))));
   for (const k of keys.filter((x) => x.metadata?.t < simdi - 2 * DAY && !kalan.has(x.name)).slice(0, 100)) await env.FOTO.delete(k.name);
 }
@@ -199,7 +199,7 @@ async function hepsi(env) {
   return json({
     urun: u.results.map((x) => ({ ...parse(x.veri), id: x.id, yayin: !!x.yayin })), aday: a.results.map((x) => ({ ...parse(x.veri), durum: x.durum })),
     fikir: [...f.results.filter((x) => !/^s\d+$/.test(x.id)).map((x) => ({ ...parse(x.veri), id: x.id, durum: x.durum })), ...FIKIR.map((x) => ({ ...x, durum: durum.get(x.id) || '' }))].filter((x) => x.durum !== 'gec'),
-    ayar: await ayarlar(env), tarama: await oku(env, 'tarama', null), bagli: bagli(env), gemini: !!env.GEMINI_ANAHTAR,
+    ayar: await ayarlar(env), tarama: await oku(env, 'tarama', null), bagli: bagli(env), gemini: !!env.GEMINI_ANAHTAR, shopier: !!env.SHOPIER_ANAHTAR,
   });
 }
 async function upload(req, env) {
@@ -236,8 +236,8 @@ async function modelBilgi(url, env) {
 }
 const etiketler = (l) => (Array.isArray(l) ? l : []).map((e) => text(e, 40).replace(/[^\p{L}\p{N}]/gu, '').toLocaleLowerCase('tr')).filter(Boolean).slice(0, 6);
 // ---------- Paylaşım planı ----------
-const PAY = { urun_yok: 400, yok: 404, gecersiz: 400, ig_yok: 503 };
-const payHata = (e) => { if (e.message in PAY || e.message.startsWith('ig')) return json({ error: e.message, yazi: e.yazi || '' }, PAY[e.message] || 502); throw e; };
+const PAY = { urun_yok: 400, yok: 404, gecersiz: 400, ig_yok: 503, ig_foto: 400, shopier_yok: 503, shopier_var: 409, shopier_suruyor: 409, shopier_foto: 400, shopier_taslak: 400 };
+const payHata = (e) => { if (e.message in PAY || /^(ig|shopier)/.test(e.message)) return json({ error: e.message, yazi: e.yazi || '' }, PAY[e.message] || 502); throw e; };
 const bilgiYz = (env) => async (veri) => (await yapayZeka(env, BILGI_ISTEK, veri, 1200))?.[0];
 // Bilgisayardaki foto programı. Kendi anahtarı vardır; yalnızca sıradaki işi alır ve fotoğraf bırakır, panele giremez.
 async function robot(req, env, url, is) {
@@ -255,17 +255,18 @@ async function robotAnahtar(env) { const k = [...crypto.getRandomValues(new Uint
 async function paylasim(req, env, url) {
   const b = await body(req, 8000), a = await ayarlar(env), id = b.id ? no(b.id) : 0;
   try {
-    if (b.is === 'yenile' || b.is === 'baska') { await yenile(env, id, { baska: b.is === 'baska' }); return json({ ok: true }); }
+    if (b.is === 'baska') { await baskaUrun(env, a, id); return json({ ok: true }); }
     if (b.is === 'paylas') return json(await paylas(env, a, id, url.origin));
+    if (b.is === 'hemen') return json(await hemen(env, a, { urun: no(b.urun), foto: b.foto, yazi: text(b.yazi, 2100) }, url.origin));
+    if (b.is === 'metin') { const r = await env.DB.prepare('SELECT veri FROM urun WHERE id = ?').bind(no(b.urun)).first(); if (!r) throw new Stop(404, 'yok'); const u = parse(r.veri); return json({ yazi: metin(u, hesapla(u, a).fiyat) }); }
   } catch (e) { return payHata(e); }
   const p = await env.DB.prepare('SELECT * FROM paylasim WHERE id = ?').bind(id).first(); if (!p) throw new Stop(404, 'yok');
   if (b.is === 'yazi') await env.DB.prepare('UPDATE paylasim SET yazi = ? WHERE id = ?').bind(text(b.yazi, 2100), id).run();
-  else if (b.is === 'sahne') { const r = await env.DB.prepare('SELECT veri FROM urun WHERE id = ?').bind(p.urun).first(), s = text(b.kullanim, 400); if (!r || !s) throw new Stop(400, 'gecersiz'); await env.DB.prepare('UPDATE urun SET veri = ? WHERE id = ?').bind(JSON.stringify({ ...parse(r.veri), kullanim: s }), p.urun).run(); await yenile(env, id); }
-  else if (b.is === 'uygun') await env.DB.prepare("UPDATE paylasim SET durum = 'hazir', nott = '' WHERE id = ? AND durum = 'supheli'").bind(id).run();
-  else if (b.is === 'sil') { if (p.durum === 'isleniyor') throw new Stop(409, 'yok'); await env.DB.prepare('DELETE FROM paylasim WHERE id = ?').bind(id).run(); if (p.foto) await env.FOTO.delete(p.foto); }
+  else if (b.is === 'sil') await env.DB.prepare(p.durum === 'plan' ? "UPDATE paylasim SET durum = 'bos' WHERE id = ? AND durum = 'plan'" : "DELETE FROM paylasim WHERE id = ? AND durum IN ('bos', 'hata')").bind(id).run(); // boş bırakılan saat kendiliğinden dolmaz
   else throw new Stop(400, 'gecersiz');
   return json({ ok: true });
 }
+async function shopier(req, env, url) { const b = await body(req, 500), a = await ayarlar(env); try { return json(await (b.is === 'fiyat' ? shopierFiyat : shopierEkle)(env, a, no(b.id), ...(b.is === 'fiyat' ? [] : [url.origin]))); } catch (e) { return payHata(e); } }
 // Birden çok dosyası olan modelde: bir ürün için hangi dosyalardan kaçar tane basılacak?
 async function parcalar(env, m) {
   const veri = JSON.stringify({ baslik: m.ad, aciklama: text(m.anlatim, 2500), dosyalar: m.dosya.map((f, i) => ({ i, ad: f.ad, kb: Math.round(f.boy / 1024), indirme: f.indirme })) }); let s = null;
@@ -315,8 +316,8 @@ async function kaydet(req, env) {
     id = no(b.id);
     const eski = await env.DB.prepare('SELECT veri FROM urun WHERE id = ?').bind(id).first();
     if (!eski) throw new Stop(404, 'yok');
-    const onceki = parse(eski.veri), renkDegisti = (onceki.renkler || '') !== u.renkler; u.aiKaynak = onceki.aiKaynak; u.bilgi ||= onceki.bilgi; if (renkDegisti) eskit(u);
-    await env.DB.prepare('UPDATE urun SET veri = ?, yayin = ? WHERE id = ?').bind(JSON.stringify(u), b.yayin ? 1 : 0, id).run(); if (renkDegisti) await planiYenile(env, id);
+    const onceki = parse(eski.veri), renkDegisti = (onceki.renkler || '') !== u.renkler; u.aiKaynak = onceki.aiKaynak; u.bilgi ||= onceki.bilgi; if (u.shopier && u.shopier === onceki.shopier) Object.assign(u, { shopierNo: onceki.shopierNo, shopierFiyat: onceki.shopierFiyat }); else if (!u.shopier && !onceki.shopier) u.shopierHata = onceki.shopierHata; if (!u.shopier && onceki.shopier) u.shopierHata = 'shopier_kaldirildi'; if (onceki.shopierIs) u.shopierIs = onceki.shopierIs; if (renkDegisti) eskit(u);
+    await env.DB.prepare('UPDATE urun SET veri = ?, yayin = ? WHERE id = ?').bind(JSON.stringify(u), b.yayin ? 1 : 0, id).run();
     await Promise.all(ekDosya(parse(eski.veri)).filter((k) => !ekDosya(u).includes(k)).map((k) => env.FOTO.delete(k)));
   } else id = (await env.DB.prepare('INSERT INTO urun (veri, yayin, sira, olustu) VALUES (?, ?, ?, ?) RETURNING id').bind(JSON.stringify(u), b.yayin ? 1 : 0, Date.now(), Date.now()).first()).id;
   if (u.aday) await env.DB.prepare("UPDATE aday SET durum = 'urun' WHERE id = ?").bind(u.aday).run();
@@ -328,7 +329,7 @@ async function urunIs(req, env) {
   if (b.is === 'one') await env.DB.prepare('UPDATE urun SET sira = ? WHERE id = ?').bind(Date.now(), id).run();
   else if (b.is === 'yayinla') { yayinOlur(parse(r.veri)); await env.DB.prepare('UPDATE urun SET yayin = 1, sira = ? WHERE id = ?').bind(Date.now(), id).run(); }
   else if (b.is === 'ref') { const u = parse(r.veri), eski = u.ref; if (!FOTO.test(b.ref)) throw new Stop(400, 'gecersiz'); u.ref = b.ref; await env.DB.prepare('UPDATE urun SET veri = ? WHERE id = ?').bind(JSON.stringify(u), id).run(); if (eski) await env.FOTO.delete(eski); }
-  else if (b.is === 'foto') { const u = parse(r.veri); eskit(u); await env.DB.prepare('UPDATE urun SET veri = ? WHERE id = ?').bind(JSON.stringify(u), id).run(); await planiYenile(env, id); }
+  else if (b.is === 'foto') { const u = parse(r.veri); eskit(u); await env.DB.prepare('UPDATE urun SET veri = ? WHERE id = ?').bind(JSON.stringify(u), id).run(); }
   else if (b.is === 'gizle') await env.DB.prepare('UPDATE urun SET yayin = 0 WHERE id = ?').bind(id).run();
   else if (b.is === 'sil') { const u = parse(r.veri); await env.DB.prepare('DELETE FROM urun WHERE id = ?').bind(id).run(); await Promise.all(ekDosya(u).map((k) => env.FOTO.delete(k))); if (u.aday) await env.DB.prepare("UPDATE aday SET durum = '' WHERE id = ?").bind(u.aday).run(); }
   else throw new Stop(400, 'gecersiz');
@@ -346,7 +347,9 @@ export default {
   // Her saat uyanır; günlük hak 03.00'te yenilenince o günün turu bitene kadar dener, bitince ertesi güne kadar bekler
   async scheduled(_, env, ctx) { ctx.waitUntil(setup(env).then(async () => {
     const a = await ayarlar(env);
-    await saatlik(env, a).catch((e) => console.error('paylasim', e.message, e.yazi || ''));
+    // Bir çalışmada en çok 50 dış istek var: paylaşım ya da Shopier işi olan saatte tarama bir sonraki saate kalır
+    const ig = await saatlik(env, a).catch((e) => { console.error('paylasim', e.message, e.yazi || ''); return e.message === 'ig_yok' ? '' : 'paylasildi'; }); if (ig === 'paylasildi') return;
+    if (await shopierSira(env, a, 'https://3d.tisli.com.tr').catch((e) => { console.error('shopier', e.message); return 0; })) return;
     const t = await oku(env, 'tarama', {}), d = Date.now(); if (t.gun === gunu(d) && (Object.values(bagli(env)).some(Boolean) ? t.bitti && Object.entries(bagli(env)).every(([k, v]) => !v || t.site?.[k]?.bitti) : t.fikirGun === t.gun)) return bilgiEksik(env, bilgiYz(env), 2); await tara(env); }).catch((e) => console.error('zamanli', e?.stack || e))); },
   async fetch(req, env, ctx) {
     const url = new URL(req.url), path = url.pathname, get = req.method === 'GET' || req.method === 'HEAD';
@@ -372,6 +375,7 @@ export default {
       if (route === 'GET admin/paylasim') { const t = Date.now(); await gecmisiKoy(env, t); return json({ ...await plan(env, await ayarlar(env), t), robot: !!(await oku(env, 'robot', {})).iz, ig: await igDurum(env, t) }); }
       if (route === 'POST admin/robot') return await robotAnahtar(env);
       if (route === 'POST admin/paylasim') return await paylasim(req, env, url);
+      if (route === 'POST admin/shopier') return await shopier(req, env, url);
       if (route === 'POST admin/photo') return await upload(req, env);
       if (route === 'POST admin/urun') return await kaydet(req, env);
       if (route === 'POST admin/urun-is') return await urunIs(req, env);

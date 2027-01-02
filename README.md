@@ -11,4 +11,4 @@
 - `public/js/fiyat.js` : fiyat hesabı (rakamlar panelin Ayarlar bölümünde)
 - `public/js/takvim.js` : özel günler ve site bölümleri
 
-Gizli değerler yalnızca Cloudflare'de Secret olarak durur: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR, THINGIVERSE_ANAHTAR, GEMINI_ANAHTAR, INSTAGRAM_ANAHTAR
+Gizli değerler yalnızca Cloudflare'de Secret olarak durur: PANEL_SIFRE, CULTS_KULLANICI, CULTS_ANAHTAR, THINGIVERSE_ANAHTAR, GEMINI_ANAHTAR, INSTAGRAM_ANAHTAR, SHOPIER_ANAHTAR

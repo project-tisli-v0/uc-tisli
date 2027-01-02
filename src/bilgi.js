@@ -11,12 +11,8 @@ export function bilgiOku(b) {
   return { s: 1, uzun: String(b?.uzun ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim().slice(0, 1500), ozellik: (Array.isArray(b?.ozellik) ? b.ozellik : []).map((x) => t(x, 120)).filter(Boolean).slice(0, 8), kutuda: t(b?.kutuda, 300) };
 }
 export const urunYaz = async (env, id, fn) => { const r = await env.DB.prepare('SELECT veri FROM urun WHERE id = ?').bind(id).first(); if (!r) return null; const u = parse(r.veri); fn(u); await env.DB.prepare('UPDATE urun SET veri = ? WHERE id = ?').bind(JSON.stringify(u), id).run(); return u; };
-// Yapay fotoğrafları eskitir: yenisi gelince kaldırılır. Paylaşılmamış Instagram fotoğrafları da yeniden sıraya girer.
+// Yapay fotoğrafları eskitir: sitede yenisi gelene kadar durur, Instagram ve Shopier'de kullanılmaz
 export const eskit = (u) => { u.aiDen = 0; for (const f of u.foto || []) if (f.ai) f.eski = true; };
-export async function planiYenile(env, id) {
-  const l = (await env.DB.prepare("SELECT id, foto FROM paylasim WHERE urun = ? AND durum IN ('hazir', 'supheli')").bind(id).all()).results;
-  for (const p of l) { await env.DB.prepare("UPDATE paylasim SET durum = 'bekliyor', foto = '', nott = '' WHERE id = ?").bind(p.id).run(); if (p.foto) await env.FOTO.delete(p.foto); }
-}
 export async function bilgiYap(env, id, yz, { fetcher = fetch } = {}) {
   const r = await env.DB.prepare('SELECT veri FROM urun WHERE id = ?').bind(id).first(); if (!r) return null;
   const u = parse(r.veri), adres = [u.kaynak?.url, u.aday].find((x) => /thingiverse\.com\/thing:\d+/.test(x || '')); let m = null;
@@ -28,14 +24,13 @@ export async function bilgiYap(env, id, yz, { fetcher = fetch } = {}) {
     o = await bilgiSor(env, fetcher, veri, bizim, onun).catch(() => null); gordu = !!(o && bizim && onun.length);
   }
   o ||= await yz(veri); if (!o?.uzun) throw new Error('bilgi');
-  let yeniden = false;
+ 
   const son = await urunYaz(env, id, (x) => {
     x.bilgi = bilgiOku(o); x.ornek = ornek.slice(0, 3); x.renkler ||= t(o.renkler, 300); x.kullanim ||= t(o.sahne, 400);
     // Dosyadaki parçalar tabla üstünde diziliyse bizim çizimimiz ürünün bitmiş hali değildir
     if (gordu && o.ayri === true && !x.parcali) { x.parcali = true; x.olcu = ''; for (const f of x.foto || []) if (f.saydam) f.parca = true; }
-    if ((x.parcali || x.renkler) && x.ornek.length && x.foto?.some((f) => f.ai && !f.eski)) { eskit(x); yeniden = true; }
+    if ((x.parcali || x.renkler) && x.ornek.length && x.foto?.some((f) => f.ai && !f.eski)) eskit(x);
   });
-  if (yeniden || ((son?.parcali || son?.renkler) && son.ornek.length && !u.bilgi?.s)) await planiYenile(env, id);
   return son;
 }
 // Saat başı birkaç ürün; panel açılınca panel de kalanları yaptırır

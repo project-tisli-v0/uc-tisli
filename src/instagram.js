@@ -14,10 +14,12 @@ export function instagram(anahtar, fetcher) {
       const k = l.length === 1 ? l[0] : l.find((x) => /3d/i.test(x.username) && /tisli/i.test(x.username)); if (!k) throw Object.assign(new Error('ig_hesap'), { yazi: `Görünen hesaplar: ${l.map((x) => x.username).join(', ')}`.slice(0, 200) });
       return { id: String(k.id), ad: k.username };
     },
+    // Birden çok fotoğraf kaydırmalı gönderi olur; o kabul edilmezse ilk fotoğrafla tek gönderi yapılır
     async hazirla(id, url, yazi) {
-      const { id: kap } = await sor(`${id}/media`, { image_url: url, caption: yazi });
-      for (let i = 0; i < 12; i++) { const { status_code: d } = await sor(`${kap}?fields=status_code`); if (d === 'FINISHED') return kap; if (d === 'ERROR' || d === 'EXPIRED') throw Object.assign(new Error('ig'), { yazi: 'Instagram görseli işleyemedi' }); await new Promise((ok) => { setTimeout(ok, 2500); }); }
-      throw Object.assign(new Error('ig'), { yazi: 'Instagram görseli zamanında işlemedi' });
+      const ac = async (g) => (await sor(`${id}/media`, g)).id;
+      const bekle = async (kap) => { for (let i = 0; i < 10; i++) { const { status_code: d } = await sor(`${kap}?fields=status_code`); if (d === 'FINISHED') return kap; if (d === 'ERROR' || d === 'EXPIRED') throw Object.assign(new Error('ig'), { yazi: 'Instagram görseli işleyemedi' }); await new Promise((ok) => { setTimeout(ok, 2500); }); } throw Object.assign(new Error('ig'), { yazi: 'Instagram görseli zamanında işlemedi' }); };
+      if (url.length > 1) try { const l = []; for (const u of url) l.push(await ac({ image_url: u, is_carousel_item: true })); for (const k of l) await bekle(k); return await bekle(await ac({ media_type: 'CAROUSEL', children: l.join(','), caption: yazi })); } catch (e) { if (e.message !== 'ig') throw e; console.warn('kaydirmali', e.yazi); }
+      return bekle(await ac({ image_url: url[0], caption: yazi }));
     },
     async yayinla(id, kap) { const { id: m } = await sor(`${id}/media_publish`, { creation_id: kap }); const { permalink } = await sor(`${m}?fields=permalink`).catch(() => ({})); return { id: m, adres: /^https:\/\/www\.instagram\.com\//.test(permalink || '') ? permalink : '' }; },
     async yenile() { if (!eski) return null; const r = await fetcher(`${KOK}/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(anahtar)}`, { signal: AbortSignal.timeout(20000) }), j = await r.json().catch(() => ({})); return r.ok && j.access_token ? j.access_token : null; },
